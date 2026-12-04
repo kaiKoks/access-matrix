@@ -390,7 +390,7 @@ export const Toolbar: React.FC = () => {
                         className="px-2 py-1 bg-cool-gray-10/80 border border-rao-grey/20 text-[11px] text-cool-gray-1 rounded focus:outline-none max-w-32 truncate"
                         title="Папка для сохранения матрицы"
                       >
-                        <option value="" className="bg-cool-gray-10 text-white">📁 Корень</option>
+                        <option value="" className="bg-cool-gray-10 text-white">📁 /</option>
                         {folders.map((f) => (
                           <option key={f.id} value={f.id} className="bg-cool-gray-10 text-white">
                             📁 {getFolderBreadcrumbString(folders, f.id)}
@@ -662,7 +662,7 @@ export const Toolbar: React.FC = () => {
             <>
               <ChevronRight className="w-3 h-3 text-cool-gray-8 shrink-0" />
               {activeFolderId === null ? (
-                <span className="text-white font-medium shrink-0">Корень</span>
+                <span className="text-white font-medium shrink-0">/</span>
               ) : (
                 getFolderPath(folders, activeFolderId).map((f, idx, arr) => (
                   <React.Fragment key={f.id}>

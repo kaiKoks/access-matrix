@@ -21,7 +21,7 @@ const MoveMatrixDialog: React.FC<{
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const currentFolderStr =
-    getFolderBreadcrumbString(folders, matrix.folderId) || 'Корень (без папки)';
+    getFolderBreadcrumbString(folders, matrix.folderId) || '/ (без папки)';
 
   const handleConfirm = async () => {
     if (isSubmitting) return;
@@ -84,7 +84,7 @@ const MoveMatrixDialog: React.FC<{
                 }`}
               >
                 <Database className="w-3.5 h-3.5 shrink-0 opacity-70" />
-                <span>📁 Корень (без папки)</span>
+                <span>📁 / (без папки)</span>
               </button>
 
               {folders.map((f) => {

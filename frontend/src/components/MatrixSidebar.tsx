@@ -371,7 +371,7 @@ export const MatrixSidebar: React.FC = () => {
           >
             <div className="flex items-center gap-1.5 truncate pr-1">
               <Folder className="w-3.5 h-3.5 text-rao-orange shrink-0" />
-              <span className="font-semibold">Корень</span>
+              <span className="font-semibold">/</span>
             </div>
 
             <div className="flex items-center gap-1">

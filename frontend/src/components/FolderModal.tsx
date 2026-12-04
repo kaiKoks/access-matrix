@@ -107,7 +107,7 @@ const FolderModalDialog: React.FC<{
               onChange={(e) => setParentId(e.target.value ? e.target.value : null)}
               className="w-full px-3 py-2 bg-black/60 border border-rao-grey/20 rounded-lg text-xs text-cool-gray-1 focus:outline-none focus:border-brand-cyan transition cursor-pointer"
             >
-              <option value="">📁 Корень (без родительской папки)</option>
+              <option value="">📁 / (без родительской папки)</option>
               {availableParents.map((f) => {
                 const pathStr = getFolderBreadcrumbString(folders, f.id);
                 return (
