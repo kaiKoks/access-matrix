@@ -1,6 +1,7 @@
-import { Module } from '@nestjs/common';
+import { Module, Logger } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { TypeOrmModule, TypeOrmModuleOptions } from '@nestjs/typeorm';
+import { DataSource } from 'typeorm';
 import { AppController } from './app.controller.js';
 import { AppService } from './app.service.js';
 import { CheckerModule } from './modules/checker/checker.module.js';
@@ -23,11 +24,53 @@ import { MatrixFolderEntity } from './modules/catalog/entities/matrix-folder.ent
         database: config.get<string>('DB_NAME', 'it'),
         entities: [MatrixSystemEntity, MatrixFolderEntity],
         synchronize: true,
+        connectTimeoutMS: 3000,
+        retryAttempts: 0, // Отключаем блокирующие ретраи NestJS
         ssl:
           config.get<string>('DB_SSL', 'false') === 'true'
             ? { rejectUnauthorized: false }
             : false,
       }),
+      dataSourceFactory: async (options) => {
+        const logger = new Logger('Database');
+        const dataSource = new DataSource(options!);
+
+        // Фоновая функция с бесконечными ретраями
+        const connectWithRetry = async () => {
+          while (!dataSource.isInitialized) {
+            try {
+              await dataSource.driver?.disconnect().catch(() => {});
+              await dataSource.initialize();
+              logger.log(
+                'Успешное подключение к PostgreSQL! Автономный режим отключен.',
+              );
+              break;
+            } catch (error) {
+              const msg =
+                error instanceof Error ? error.message : String(error);
+              logger.warn(
+                `БД недоступна (${msg}). Повторная попытка через 10 сек...`,
+              );
+              await new Promise((resolve) => setTimeout(resolve, 10000));
+            }
+          }
+        };
+
+        // Пробуем подключиться первый раз при старте (не дольше connectTimeoutMS)
+        try {
+          await dataSource.initialize();
+          logger.log('Успешное подключение к PostgreSQL при старте');
+        } catch (error) {
+          const msg = error instanceof Error ? error.message : String(error);
+          logger.warn(
+            `БД недоступна при старте (${msg}). Запуск в автономном режиме с фоновым переподключением.`,
+          );
+          // Запускаем бесконечный цикл в фоне (БЕЗ await, чтобы не тормозить старт приложения)
+          void connectWithRetry();
+        }
+
+        return dataSource;
+      },
     }),
     CheckerModule,
     CatalogModule,
