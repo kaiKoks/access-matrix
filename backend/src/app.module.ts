@@ -19,7 +19,7 @@ import { MatrixFolderEntity } from './modules/catalog/entities/matrix-folder.ent
         host: config.get<string>('DB_HOST', '10.194.222.31'),
         port: Number(config.get<number>('DB_PORT', 5432)),
         username: config.get<string>('DB_USERNAME', 'matrix_lan'),
-        password: config.get<string>('DB_PASSWORD', 'matrix_lan'),
+        password: config.get<string>('DB_PASSWORD'),
         database: config.get<string>('DB_NAME', 'it'),
         entities: [MatrixSystemEntity, MatrixFolderEntity],
         synchronize: true,
