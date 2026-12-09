@@ -27,3 +27,6 @@ pnpm-debug.log*
 # OS files
 .DS_Store
 Thumbs.db
+
+# AI Agent instructions
+AGENTS.md

@@ -544,7 +544,7 @@ export const MatrixTable: React.FC = () => {
                         )}
                         <tr
                           onClick={() => {
-                            if (wasDraggedRef.current) return;
+                            if (wasDraggedRef.current || isEditMode) return;
                             setSelectedRowId(row.__id);
                           }}
                           onDoubleClick={() => setIsEditMode(true)}

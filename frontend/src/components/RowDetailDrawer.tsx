@@ -28,6 +28,7 @@ export const RowDetailDrawer: React.FC = () => {
     setSelectedRowId,
     activeSystemId,
     draftSheets,
+    isEditMode,
   } = useMatrixStore();
 
   const [socketFilter, setSocketFilter] = useState<SocketFilterTab>('all');
@@ -63,7 +64,7 @@ export const RowDetailDrawer: React.FC = () => {
     return null;
   }, [selectedRowId, activeSystemId, draftSheets, catalog]);
 
-  if (!selectedRow) return null;
+  if (isEditMode || !selectedRow) return null;
 
   const hasActualResults =
     Array.isArray(selectedRow.socketResults) && selectedRow.socketResults.length > 0;

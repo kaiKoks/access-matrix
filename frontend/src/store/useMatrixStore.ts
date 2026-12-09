@@ -341,7 +341,11 @@ export const useMatrixStore = create<MatrixUiState>((set) => ({
   setSearchQuery: (searchQuery) => set({ searchQuery }),
   setColumnFilter: (columnFilter) => set({ columnFilter }),
   setStatusFilter: (statusFilter) => set({ statusFilter }),
-  setIsEditMode: (isEditMode) => set({ isEditMode }),
+  setIsEditMode: (isEditMode) =>
+    set((state) => ({
+      isEditMode,
+      selectedRowId: isEditMode ? null : state.selectedRowId,
+    })),
   setHasUnsavedChanges: (hasUnsavedChanges) => set({ hasUnsavedChanges }),
   setUiError: (uiError) => set({ uiError }),
 }));
