@@ -1,6 +1,11 @@
-import { BadRequestException, Injectable, NotFoundException, OnModuleInit } from '@nestjs/common';
-import { InjectRepository } from '@nestjs/typeorm';
-import { In, Repository } from 'typeorm';
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+  OnModuleInit,
+  ServiceUnavailableException,
+} from '@nestjs/common';
+import { DataSource, In, Repository } from 'typeorm';
 import { MatrixSystemEntity } from './entities/matrix-system.entity.js';
 import { MatrixFolderEntity } from './entities/matrix-folder.entity.js';
 
@@ -23,20 +28,32 @@ export interface MatrixFolder {
 
 @Injectable()
 export class CatalogService implements OnModuleInit {
-  constructor(
-    @InjectRepository(MatrixSystemEntity)
-    private readonly matrixRepo: Repository<MatrixSystemEntity>,
-    @InjectRepository(MatrixFolderEntity)
-    private readonly folderRepo: Repository<MatrixFolderEntity>,
-  ) {}
+  constructor(private readonly dataSource: DataSource) {}
 
   async onModuleInit(): Promise<void> {}
+
+  private get matrixRepo(): Repository<MatrixSystemEntity> {
+    if (!this.dataSource.isInitialized) {
+      throw new ServiceUnavailableException('База данных временно недоступна (автономный режим)');
+    }
+    return this.dataSource.getRepository(MatrixSystemEntity);
+  }
+
+  private get folderRepo(): Repository<MatrixFolderEntity> {
+    if (!this.dataSource.isInitialized) {
+      throw new ServiceUnavailableException('База данных временно недоступна (автономный режим)');
+    }
+    return this.dataSource.getRepository(MatrixFolderEntity);
+  }
 
   // -------------------------------------------------------------
   // Папки (Folders)
   // -------------------------------------------------------------
 
   async getAllFolders(): Promise<MatrixFolderEntity[]> {
+    if (!this.dataSource.isInitialized) {
+      return [];
+    }
     return this.folderRepo.find({
       order: { order: 'ASC', name: 'ASC' },
     });
@@ -183,6 +200,9 @@ export class CatalogService implements OnModuleInit {
   // -------------------------------------------------------------
 
   async getAllSystems(): Promise<SavedMatrixSystem[]> {
+    if (!this.dataSource.isInitialized) {
+      return [];
+    }
     const list = await this.matrixRepo.find();
     return list
       .filter(
