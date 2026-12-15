@@ -1,3 +1,4 @@
+import { FoldersService } from './folders.service.js';
 import {
   BadRequestException,
   Body,
@@ -31,7 +32,10 @@ class CatalogBodyPipe implements PipeTransform {
 @UsePipes(CatalogBodyPipe)
 @Controller('api/catalog')
 export class CatalogController {
-  constructor(private readonly catalogService: CatalogService) {}
+  constructor(
+    private readonly catalogService: CatalogService,
+    private readonly folders: FoldersService,
+  ) {}
 
   // -----------------------------------------------------------
   // Папки (Folders)
@@ -39,12 +43,12 @@ export class CatalogController {
 
   @Get('folders')
   async getAllFolders() {
-    return this.catalogService.getAllFolders();
+    return this.folders.getAllFolders();
   }
 
   @Post('folders')
   async createFolder(@Body() body: { name: string; parentId?: string | null }) {
-    return this.catalogService.createFolder(body.name, body.parentId);
+    return this.folders.createFolder(body.name, body.parentId);
   }
 
   @Patch('folders/:id')
@@ -52,15 +56,20 @@ export class CatalogController {
     @Param('id') id: string,
     @Body() body: { name?: string; parentId?: string | null; order?: number },
   ) {
-    return this.catalogService.updateFolder(id, body);
+    return this.folders.updateFolder(id, body);
   }
 
   @Delete('folders/:id')
   async deleteFolder(
     @Param('id') id: string,
+    @Body() body: { versions: Record<string, number> },
     @Query('deleteContents') deleteContents?: string,
   ) {
-    return this.catalogService.deleteFolder(id, deleteContents === 'true');
+    return this.folders.deleteFolder(
+      id,
+      deleteContents === 'true',
+      body.versions,
+    );
   }
 
   // -----------------------------------------------------------
@@ -70,14 +79,20 @@ export class CatalogController {
   @Patch(':id/move')
   async moveSystem(
     @Param('id') id: string,
-    @Body() body: { folderId: string | null },
+    @Body() body: { folderId: string | null; version: number },
   ) {
-    return this.catalogService.moveSystem(id, body.folderId);
+    return this.catalogService.moveSystem(id, body.folderId, body.version);
   }
 
   @Get()
-  async getAll() {
+  async getAll(@Query('view') view?: string) {
+    if (view === 'summary') return this.catalogService.listSummaries();
     return this.catalogService.getAllSystems();
+  }
+
+  @Get(':id')
+  getOne(@Param('id') id: string) {
+    return this.catalogService.getSystem(id);
   }
 
   @Post()
@@ -112,7 +127,7 @@ export class CatalogController {
   }
 
   @Delete(':id')
-  async remove(@Param('id') id: string) {
-    return this.catalogService.deleteSystem(id);
+  async remove(@Param('id') id: string, @Query('version') version: string) {
+    return this.catalogService.deleteSystem(id, Number(version));
   }
 }

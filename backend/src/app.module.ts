@@ -1,4 +1,4 @@
-import { initializing } from './modules/catalog/catalog.service.js';
+import { initializing } from './modules/catalog/catalog-storage.js';
 import { CatalogIntegrity1797200000000 } from './modules/catalog/catalog.migration.js';
 import { Module, Logger } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';

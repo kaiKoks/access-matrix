@@ -1,17 +1,6 @@
 import { create } from 'zustand';
-import type {
-  ParsedMatrixSheet,
-  DynamicMatrixRow,
-  DetectedColumn,
-  SavedMatrixSystem,
-} from '@/types/matrix';
-import {
-  createBlankMatrixSheet,
-  recomputeRowMeta,
-  detectColumnSemanticRole,
-} from '@/services/excelParser';
-
-import { withMeta } from '@/utils/rowState';
+import type { ParsedMatrixSheet, DynamicMatrixRow, SavedMatrixSystem } from '@/types/matrix';
+import { createBlankMatrixSheet } from '@/services/excelParser';
 
 interface MatrixUiState {
   activeSystemId: string;
@@ -19,6 +8,7 @@ interface MatrixUiState {
   isSidebarOpen: boolean;
   expandedFolderIds: Record<string, boolean>;
   draftFolderId: string | null;
+  draftGeneration: number;
   draftName: string;
   draftSheets: ParsedMatrixSheet[];
   activeSheetIndex: number;
@@ -28,16 +18,11 @@ interface MatrixUiState {
   statusFilter: string;
   isEditMode: boolean;
   edits: Record<string, SavedMatrixSystem>;
+  localStatus: string;
   uiError: string | null;
 
   setDraftMatrix: (fileName: string, sheets: ParsedMatrixSheet[], folderId?: string | null) => void;
   createNewEmptyMatrix: (name?: string, folderId?: string | null) => void;
-  updateDraftRow: (rowId: string, updater: (r: DynamicMatrixRow) => DynamicMatrixRow) => void;
-  addDraftRow: (sheetName?: string, sectionTitle?: string) => void;
-  deleteDraftRow: (rowId: string) => void;
-  addDraftColumn: (headerTitle: string) => void;
-  deleteDraftColumn: (colKey: string) => void;
-  renameDraftColumn: (colKey: string, newTitle: string) => void;
   setDraftName: (name: string) => void;
   setDraftFolderId: (folderId: string | null) => void;
   clearDraft: () => void;
@@ -62,6 +47,7 @@ export const useMatrixStore = create<MatrixUiState>((set, get) => ({
   isSidebarOpen: true,
   expandedFolderIds: {},
   draftFolderId: null,
+  draftGeneration: 0,
   draftName: '',
   draftSheets: [],
   activeSheetIndex: 0,
@@ -71,6 +57,7 @@ export const useMatrixStore = create<MatrixUiState>((set, get) => ({
   statusFilter: 'all',
   isEditMode: false,
   edits: {},
+  localStatus: '',
   uiError: null,
 
   setActiveFolderId: (activeFolderId) =>
@@ -128,11 +115,8 @@ export const useMatrixStore = create<MatrixUiState>((set, get) => ({
       draftName: cleanName,
       draftSheets: enriched,
       draftFolderId:
-        folderId !== undefined
-          ? folderId
-          : state.activeFolderId !== 'ALL'
-          ? state.activeFolderId
-          : null,
+        folderId !== undefined ? folderId : state.activeFolderId !== 'ALL' ? state.activeFolderId : null,
+      draftGeneration: state.draftGeneration + 1,
       activeSystemId: 'DRAFT',
       activeSheetIndex: 0,
       selectedRowId: null,
@@ -153,11 +137,8 @@ export const useMatrixStore = create<MatrixUiState>((set, get) => ({
       draftName: name,
       draftSheets: [blankSheet],
       draftFolderId:
-        folderId !== undefined
-          ? folderId
-          : state.activeFolderId !== 'ALL'
-          ? state.activeFolderId
-          : null,
+        folderId !== undefined ? folderId : state.activeFolderId !== 'ALL' ? state.activeFolderId : null,
+      draftGeneration: state.draftGeneration + 1,
       activeSystemId: 'DRAFT',
       activeSheetIndex: 0,
       selectedRowId: null,
@@ -176,140 +157,7 @@ export const useMatrixStore = create<MatrixUiState>((set, get) => ({
       })),
     })),
 
-  updateDraftRow: (rowId, updater) =>
-    set((state) => ({
-      draftSheets: state.draftSheets.map((sh): ParsedMatrixSheet => ({
-        ...sh,
-        rows: sh.rows.map((r): DynamicMatrixRow => (r.__id === rowId ? updater(r) : r)),
-      })),
-    })),
-
-  addDraftRow: (targetSheetName, sectionTitle) =>
-    set((state) => {
-      const sheetIdx = targetSheetName
-        ? state.draftSheets.findIndex((s) => s.sheetName === targetSheetName)
-        : state.activeSheetIndex;
-      const validIdx = sheetIdx >= 0 ? sheetIdx : 0;
-
-      const nextSheets = state.draftSheets.map((sh, idx): ParsedMatrixSheet => {
-        if (idx !== validIdx) return sh;
-        const nextNum = sh.rows.length + 1;
-        const emptyValues: Record<string, string> = {};
-        sh.columns.forEach((c) => {
-          emptyValues[c.key] = '';
-        });
-
-        const meta = recomputeRowMeta(emptyValues, sh.columns);
-        const newRow: DynamicMatrixRow = {
-          __id: `draft_${sh.sheetName}_${nextNum}_${Date.now()}`,
-          __rowNumber: nextNum,
-          __sectionTitle: sectionTitle,
-          __systemId: 'DRAFT',
-          __systemName: state.draftName || 'Новая матрица',
-          __sheetName: sh.sheetName,
-          rawValues: emptyValues,
-          meta,
-          checkStatus: meta.isTestable ? 'idle' : 'untestable',
-        };
-
-        return {
-          ...sh,
-          rows: [...sh.rows, newRow],
-        };
-      });
-
-      return { draftSheets: nextSheets };
-    }),
-
-  deleteDraftRow: (rowId) =>
-    set((state) => ({
-      selectedRowId: state.selectedRowId === rowId ? null : state.selectedRowId,
-      draftSheets: state.draftSheets.map((sh): ParsedMatrixSheet => {
-        const filtered = sh.rows
-          .filter((r) => r.__id !== rowId)
-          .map((r, i): DynamicMatrixRow => ({ ...r, __rowNumber: i + 1 }));
-        return { ...sh, rows: filtered };
-      }),
-    })),
-
-  addDraftColumn: (headerTitle) =>
-    set((state) => {
-      const cleanTitle = headerTitle.trim();
-      if (!cleanTitle) return state;
-
-      const nextSheets = state.draftSheets.map((sh, idx): ParsedMatrixSheet => {
-        if (idx !== state.activeSheetIndex) return sh;
-        const newColKey = `col_${Date.now()}`;
-        const newCol: DetectedColumn = {
-          key: newColKey,
-          headerTitle: cleanTitle,
-          semanticRole: detectColumnSemanticRole(cleanTitle),
-        };
-        const updatedCols = [...sh.columns, newCol];
-        const updatedRows = sh.rows.map((r): DynamicMatrixRow => {
-          const nextRaw = { ...r.rawValues, [newColKey]: '' };
-          const nextMeta = recomputeRowMeta(nextRaw, updatedCols);
-          return {
-            ...withMeta(r, nextMeta),
-            rawValues: nextRaw,
-          };
-        });
-        return { ...sh, columns: updatedCols, rows: updatedRows };
-      });
-
-      return { draftSheets: nextSheets };
-    }),
-
-  deleteDraftColumn: (colKey) =>
-    set((state) => {
-      const nextSheets = state.draftSheets.map((sh, idx): ParsedMatrixSheet => {
-        if (idx !== state.activeSheetIndex || sh.columns.length <= 1) return sh;
-        const updatedCols = sh.columns.filter((c) => c.key !== colKey);
-        const updatedRows = sh.rows.map((r): DynamicMatrixRow => {
-          const nextRaw = { ...r.rawValues };
-          delete nextRaw[colKey];
-          const nextMeta = recomputeRowMeta(nextRaw, updatedCols);
-          return {
-            ...withMeta(r, nextMeta),
-            rawValues: nextRaw,
-          };
-        });
-        return { ...sh, columns: updatedCols, rows: updatedRows };
-      });
-
-      return { draftSheets: nextSheets };
-    }),
-
-  renameDraftColumn: (colKey, newTitle) =>
-    set((state) => {
-      const cleanTitle = newTitle.trim();
-      if (!cleanTitle) return state;
-
-      const nextSheets = state.draftSheets.map((sh, idx): ParsedMatrixSheet => {
-        if (idx !== state.activeSheetIndex) return sh;
-        const updatedCols = sh.columns.map((c): DetectedColumn =>
-          c.key === colKey
-            ? {
-                ...c,
-                headerTitle: cleanTitle,
-                semanticRole: detectColumnSemanticRole(cleanTitle),
-              }
-            : c
-        );
-        const updatedRows = sh.rows.map((r): DynamicMatrixRow => {
-          const nextMeta = recomputeRowMeta(r.rawValues, updatedCols);
-          return {
-            ...withMeta(r, nextMeta),
-          };
-        });
-        return { ...sh, columns: updatedCols, rows: updatedRows };
-      });
-
-      return { draftSheets: nextSheets };
-    }),
-
-  clearDraft: () =>
-    set({ draftName: '', draftSheets: [], draftFolderId: null }),
+  clearDraft: () => set({ draftName: '', draftSheets: [], draftFolderId: null }),
 
   selectSystem: (id) =>
     set({

@@ -5,7 +5,7 @@ import type {
   ParsedMatrixSheet,
   SavedMatrixSystem,
 } from '@/types/matrix';
-import { getDescendantFolderIds } from '@/utils/folderTree';
+import { getDescendantFolderIds } from './folderTree.ts';
 
 export function formatMatrixTag(name: string): string {
   return name.trim().replace(/\s+/g, '_');
@@ -264,12 +264,10 @@ export function matchRuleOnRow(
         rule.target === 'port_tcp'
           ? ['port_tcp', 'port']
           : rule.target === 'port_udp'
-          ? ['port_udp', 'port']
-          : ['port_tcp', 'port_udp', 'port'];
+            ? ['port_udp', 'port']
+            : ['port_tcp', 'port_udp', 'port'];
 
-      const matchingCols = sheet.columns.filter((c) =>
-        allowedRoles.includes(c.semanticRole)
-      );
+      const matchingCols = sheet.columns.filter((c) => allowedRoles.includes(c.semanticRole));
       return anyValueMatches((v) =>
         matchingCols.some((c) => matchesPortValue(String(row.rawValues[c.key] ?? ''), v))
       );
@@ -278,9 +276,7 @@ export function matchRuleOnRow(
     case 'custom': {
       const headerQuery = rule.customHeader || '';
       const matchingCols = sheet.columns.filter(
-        (c) =>
-          c.headerTitle.toLowerCase().includes(headerQuery) ||
-          c.key.toLowerCase() === headerQuery
+        (c) => c.headerTitle.toLowerCase().includes(headerQuery) || c.key.toLowerCase() === headerQuery
       );
       return anyValueMatches((v) =>
         matchingCols.some((c) =>
@@ -295,7 +291,9 @@ export function matchRuleOnRow(
     default: {
       return anyValueMatches((v) => {
         const inValues = Object.values(row.rawValues).some((cell) =>
-          String(cell ?? '').toLowerCase().includes(v)
+          String(cell ?? '')
+            .toLowerCase()
+            .includes(v)
         );
         const inSection = String(row.__sectionTitle ?? '')
           .toLowerCase()
@@ -342,15 +340,17 @@ export function buildVisibleMatrixGroups({
   };
 
   const filterRows = (sheet: ParsedMatrixSheet, sysName: string, folderName = '') =>
-    sheet.rows.filter((row) => {
-      if (statusFilter !== 'all' && row.checkStatus !== statusFilter) return false;
-      if (rules.length === 0) return true;
+    statusFilter === 'all' && rules.length === 0
+      ? sheet.rows
+      : sheet.rows.filter((row) => {
+          if (statusFilter !== 'all' && row.checkStatus !== statusFilter) return false;
+          if (rules.length === 0) return true;
 
-      return rules.every((rule) => {
-        const matched = matchRuleOnRow(rule, row, sheet, sysName, folderName);
-        return rule.negated ? !matched : matched;
-      });
-    });
+          return rules.every((rule) => {
+            const matched = matchRuleOnRow(rule, row, sheet, sysName, folderName);
+            return rule.negated ? !matched : matched;
+          });
+        });
 
   if (!isMultiMode) {
     if (activeSystemId === 'DRAFT') {
@@ -387,26 +387,7 @@ export function buildVisibleMatrixGroups({
   }
 
   // Фильтрация по выбранной в сайдбаре папке
-  let baseCatalog = catalog;
-  if (activeFolderId === null) {
-    baseCatalog = catalog.filter((s) => !s.folderId);
-  } else if (activeFolderId && activeFolderId !== 'ALL') {
-    const descendantFolderIds = getDescendantFolderIds(folders, activeFolderId);
-    const targetFolderIds = new Set([activeFolderId, ...descendantFolderIds]);
-    baseCatalog = catalog.filter((s) => s.folderId && targetFolderIds.has(s.folderId));
-  }
-
-  const targetSystems =
-    matrixTags.length > 0
-      ? baseCatalog.filter((sys) =>
-          matrixTags.some(
-            (tag) =>
-              sys.name.toLowerCase().includes(tag) ||
-              formatMatrixTag(sys.name).toLowerCase().includes(tag.replace(/\s+/g, '_'))
-          )
-        )
-      : baseCatalog;
-
+  const targetSystems = selectScope(catalog, folders, activeFolderId, activeSystemId, matrixTags);
   const groups: MatrixViewGroup[] = [];
   targetSystems.forEach((sys) => {
     const folderName = getSystemFolderName(sys.folderId);
@@ -428,4 +409,36 @@ export function buildVisibleMatrixGroups({
   });
 
   return groups;
+}
+
+export function selectScope(
+  catalog: SavedMatrixSystem[],
+  folders: MatrixFolder[],
+  activeFolderId: string | null,
+  activeSystemId: string,
+  matrixTags: string[]
+) {
+  if (!matrixTags.length && activeSystemId !== 'ALL')
+    return catalog.filter((item) => item.id === activeSystemId);
+  let baseCatalog = catalog;
+  if (activeFolderId === null) {
+    baseCatalog = catalog.filter((s) => !s.folderId);
+  } else if (activeFolderId && activeFolderId !== 'ALL') {
+    const descendantFolderIds = getDescendantFolderIds(folders, activeFolderId);
+    const targetFolderIds = new Set([activeFolderId, ...descendantFolderIds]);
+    baseCatalog = catalog.filter((s) => s.folderId && targetFolderIds.has(s.folderId));
+  }
+
+  const targetSystems =
+    matrixTags.length > 0
+      ? baseCatalog.filter((sys) =>
+          matrixTags.some(
+            (tag) =>
+              sys.name.toLowerCase().includes(tag) ||
+              formatMatrixTag(sys.name).toLowerCase().includes(tag.replace(/\s+/g, '_'))
+          )
+        )
+      : baseCatalog;
+
+  return targetSystems;
 }

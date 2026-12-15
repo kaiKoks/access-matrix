@@ -4,7 +4,7 @@ export interface FolderTreeNode {
   folder: MatrixFolder;
   children: FolderTreeNode[];
   matrices: SavedMatrixSystem[];
-  totalMatricesCount: number; 
+  totalMatricesCount: number;
 }
 
 export function buildFolderTree(
@@ -13,11 +13,18 @@ export function buildFolderTree(
 ): FolderTreeNode[] {
   const folderMap = new Map<string, FolderTreeNode>();
 
+  const byFolder = new Map<string, SavedMatrixSystem[]>();
+  for (const matrix of catalog) {
+    if (!matrix.folderId) continue;
+    const list = byFolder.get(matrix.folderId) ?? [];
+    list.push(matrix);
+    byFolder.set(matrix.folderId, list);
+  }
   folders.forEach((f) => {
     folderMap.set(f.id, {
       folder: f,
       children: [],
-      matrices: catalog.filter((s) => s.folderId === f.id),
+      matrices: byFolder.get(f.id) ?? [],
       totalMatricesCount: 0,
     });
   });

@@ -74,6 +74,10 @@ export const MatrixSidebar: React.FC = () => {
 
   const handleDragStart = (e: React.DragEvent, systemId: string) => {
     e.dataTransfer.setData('text/plain', systemId);
+    e.dataTransfer.setData(
+      'application/x-matrix-version',
+      String(catalog.find((m) => m.id === systemId)?.version)
+    );
     e.dataTransfer.effectAllowed = 'move';
   };
 
@@ -86,7 +90,8 @@ export const MatrixSidebar: React.FC = () => {
     const currentSys = catalog.find((s) => s.id === systemId);
     if (!currentSys || currentSys.folderId === targetFolderId) return;
 
-    await moveSystemMutation.mutateAsync({ systemId, folderId: targetFolderId });
+    const version = Number(e.dataTransfer.getData('application/x-matrix-version'));
+    if (version) moveSystemMutation.mutate({ systemId, folderId: targetFolderId, version });
   };
 
   const openCreateFolderModal = (parentId: string | null = null) => {
@@ -142,8 +147,8 @@ export const MatrixSidebar: React.FC = () => {
             isDragOver
               ? 'bg-cool-gray-10/80 border border-brand-cyan shadow-sm'
               : isFolderActive
-              ? 'bg-cool-gray-10/70 text-white font-medium border-l-2 border-rao-orange'
-              : 'text-cool-gray-1 hover:bg-cool-gray-10/40'
+                ? 'bg-cool-gray-10/70 text-white font-medium border-l-2 border-rao-orange'
+                : 'text-cool-gray-1 hover:bg-cool-gray-10/40'
           }`}
         >
           <div className="flex items-center gap-1.5 truncate pr-1">
@@ -224,7 +229,7 @@ export const MatrixSidebar: React.FC = () => {
 
   const renderMatrixItem = (matrix: SavedMatrixSystem, depth: number) => {
     const isSelected = activeSystemId === matrix.id;
-    const rowsCount = matrix.sheets.reduce((acc, s) => acc + s.rows.length, 0);
+    const rowsCount = matrix.rowCount ?? matrix.sheets.reduce((acc, s) => acc + s.rows.length, 0);
 
     return (
       <div
@@ -241,9 +246,7 @@ export const MatrixSidebar: React.FC = () => {
       >
         <div className="flex items-center gap-1.5 truncate pr-1">
           <Database
-            className={`w-3.5 h-3.5 shrink-0 ${
-              isSelected ? 'text-brand-cyan' : 'text-rao-grey'
-            }`}
+            className={`w-3.5 h-3.5 shrink-0 ${isSelected ? 'text-brand-cyan' : 'text-rao-grey'}`}
           />
           <span className="truncate">{matrix.name}</span>
         </div>
@@ -251,9 +254,7 @@ export const MatrixSidebar: React.FC = () => {
         <div className="flex items-center gap-1">
           <span
             className={`text-[10px] font-mono px-1 rounded ${
-              isSelected
-                ? 'bg-cool-gray-10 text-cool-gray-1'
-                : 'text-rao-grey group-hover:hidden'
+              isSelected ? 'bg-cool-gray-10 text-cool-gray-1' : 'text-rao-grey group-hover:hidden'
             }`}
           >
             {rowsCount}
@@ -273,7 +274,7 @@ export const MatrixSidebar: React.FC = () => {
               onClick={(e) => {
                 e.stopPropagation();
                 if (confirm(`Удалить матрицу «${matrix.name}»?`)) {
-                  deleteSystemMutation.mutate(matrix.id);
+                  deleteSystemMutation.mutate(matrix);
                 }
               }}
               title="Удалить матрицу"
@@ -294,9 +295,7 @@ export const MatrixSidebar: React.FC = () => {
         <div className="px-3.5 py-3 border-b border-rao-grey/20 flex items-center justify-between">
           <div className="flex items-center gap-2">
             <Layers className="w-4 h-4 text-brand-cyan" />
-            <span className="text-xs font-bold text-white uppercase tracking-wide">
-              Каталог матриц
-            </span>
+            <span className="text-xs font-bold text-white uppercase tracking-wide">Каталог матриц</span>
           </div>
 
           <div className="flex items-center gap-1">
@@ -365,8 +364,8 @@ export const MatrixSidebar: React.FC = () => {
               dragOverTargetId === '__ROOT__'
                 ? 'bg-cool-gray-10/80 border border-brand-cyan shadow-sm'
                 : activeFolderId === 'ALL' && activeSystemId === 'ALL'
-                ? 'bg-cool-gray-10/70 text-white font-medium border-l-2 border-rao-orange'
-                : 'text-cool-gray-1 hover:bg-cool-gray-10/40'
+                  ? 'bg-cool-gray-10/70 text-white font-medium border-l-2 border-rao-orange'
+                  : 'text-cool-gray-1 hover:bg-cool-gray-10/40'
             }`}
           >
             <div className="flex items-center gap-1.5 truncate pr-1">
@@ -434,8 +433,8 @@ export const MatrixSidebar: React.FC = () => {
         }}
         matrix={matrixToMove}
         folders={folders}
-        onMove={async (systemId, folderId) => {
-          await moveSystemMutation.mutateAsync({ systemId, folderId });
+        onMove={async (systemId, folderId, version) => {
+          await moveSystemMutation.mutateAsync({ systemId, folderId, version });
         }}
       />
 
@@ -448,8 +447,8 @@ export const MatrixSidebar: React.FC = () => {
         folder={folderToDelete}
         folders={folders}
         catalog={catalog}
-        onConfirmDelete={async (folderId, deleteContents) => {
-          await deleteFolderMutation.mutateAsync({ id: folderId, deleteContents });
+        onConfirmDelete={async (folderId, deleteContents, versions) => {
+          await deleteFolderMutation.mutateAsync({ id: folderId, deleteContents, versions });
         }}
       />
     </>

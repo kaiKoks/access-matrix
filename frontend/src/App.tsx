@@ -1,3 +1,4 @@
+import { CatalogProvider } from './hooks/CatalogProvider';
 import React from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Toolbar } from '@/components/Toolbar';
@@ -17,16 +18,18 @@ const queryClient = new QueryClient({
 export const App: React.FC = () => {
   return (
     <QueryClientProvider client={queryClient}>
-      <div className="h-screen overflow-hidden bg-black text-cool-gray-1 flex flex-col font-sans selection:bg-rao-blue selection:text-rao-orange">
-        <Toolbar />
-        <div className="flex-1 flex overflow-hidden relative">
-          <MatrixSidebar />
-          <main className="flex-1 flex flex-col overflow-hidden relative">
-            <MatrixTable />
-          </main>
-          <RowDetailDrawer />
+      <CatalogProvider>
+        <div className="h-screen overflow-hidden bg-black text-cool-gray-1 flex flex-col font-sans selection:bg-rao-blue selection:text-rao-orange">
+          <Toolbar />
+          <div className="flex-1 flex overflow-hidden relative">
+            <MatrixSidebar />
+            <main className="flex-1 flex flex-col overflow-hidden relative">
+              <MatrixTable />
+            </main>
+            <RowDetailDrawer />
+          </div>
         </div>
-      </div>
+      </CatalogProvider>
     </QueryClientProvider>
   );
 };

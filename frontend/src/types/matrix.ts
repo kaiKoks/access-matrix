@@ -91,6 +91,7 @@ export interface MatrixFolder {
 
 export interface SavedMatrixSystem {
   version: number;
+  rowCount?: number;
   id: string;
   name: string;
   folderId: string | null;

@@ -1,3 +1,4 @@
+import { FoldersService } from '../src/modules/catalog/folders.service.js';
 import { Test, TestingModule } from '@nestjs/testing';
 import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
@@ -15,6 +16,7 @@ describe('AppController (e2e)', () => {
     const moduleFixture: TestingModule = await Test.createTestingModule({
       controllers: [AppController, CatalogController],
       providers: [
+        FoldersService,
         AppService,
         CatalogService,
         { provide: DataSource, useValue: { isInitialized: false } },

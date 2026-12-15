@@ -9,7 +9,11 @@ interface DeleteFolderModalProps {
   folder: MatrixFolder | null;
   folders: MatrixFolder[];
   catalog: SavedMatrixSystem[];
-  onConfirmDelete: (folderId: string, deleteContents: boolean) => Promise<void> | void;
+  onConfirmDelete: (
+    folderId: string,
+    deleteContents: boolean,
+    versions: Record<string, number>
+  ) => Promise<void> | void;
 }
 
 const DeleteFolderDialog: React.FC<{
@@ -17,15 +21,23 @@ const DeleteFolderDialog: React.FC<{
   folder: MatrixFolder;
   folders: MatrixFolder[];
   catalog: SavedMatrixSystem[];
-  onConfirmDelete: (folderId: string, deleteContents: boolean) => Promise<void> | void;
+  onConfirmDelete: (
+    folderId: string,
+    deleteContents: boolean,
+    versions: Record<string, number>
+  ) => Promise<void> | void;
 }> = ({ onClose, folder, folders, catalog, onConfirmDelete }) => {
   const [deleteContents, setDeleteContents] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
 
-  const descendantFolderIds = getDescendantFolderIds(folders, folder.id);
+  const [snapshot] = useState(() => ({
+    children: getDescendantFolderIds(folders, folder.id),
+    systems: catalog.map(({ id, folderId, version }) => ({ id, folderId, version })),
+  }));
+  const descendantFolderIds = snapshot.children;
   const allFolderIds = [folder.id, ...descendantFolderIds];
 
-  const affectedMatricesCount = catalog.filter(
+  const affectedMatricesCount = snapshot.systems.filter(
     (m) => m.folderId && allFolderIds.includes(m.folderId)
   ).length;
 
@@ -35,7 +47,13 @@ const DeleteFolderDialog: React.FC<{
     if (isDeleting) return;
     try {
       setIsDeleting(true);
-      await onConfirmDelete(folder.id, deleteContents);
+      const selected = new Set(deleteContents ? allFolderIds : [folder.id]);
+      const versions = Object.fromEntries(
+        snapshot.systems
+          .filter((m) => m.folderId && selected.has(m.folderId))
+          .map((m) => [m.id, m.version])
+      );
+      await onConfirmDelete(folder.id, deleteContents, versions);
       onClose();
     } catch {
       // handled
@@ -87,9 +105,7 @@ const DeleteFolderDialog: React.FC<{
                   {descendantFolderIds.length > 0 && (
                     <li>
                       Вложенных подпапок:{' '}
-                      <span className="font-bold text-white">
-                        {descendantFolderIds.length}
-                      </span>
+                      <span className="font-bold text-white">{descendantFolderIds.length}</span>
                     </li>
                   )}
                 </ul>

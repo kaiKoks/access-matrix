@@ -1,4 +1,5 @@
-import React, { useRef, useState, useEffect } from 'react';
+import { MatrixSearch } from './MatrixSearch';
+import React, { useRef, useEffect } from 'react';
 import { useMatrixStore } from '@/store/useMatrixStore';
 import {
   useCatalogQuery,
@@ -8,50 +9,43 @@ import {
   useCheckBatchMutation,
 } from '@/hooks/useMatrixQueries';
 import { parseExcelMatrix } from '@/services/excelParser';
-import { exportFilteredGroupsToExcel } from '@/services/networkTester';
+import { exportFilteredGroupsToExcel } from '@/services/excelExport';
 import { getFolderPath, getFolderBreadcrumbString } from '@/utils/folderTree';
-import type { SavedMatrixSystem, DetectedColumn } from '@/types/matrix';
 import { AesLogo } from '@/components/AesLogo';
 import {
   Upload,
   Play,
-  Search,
   Layers,
   Download,
   Save,
   Database,
-  AtSign,
   Trash2,
   AlertTriangle,
   X,
   FilePlus2,
   Pencil,
-  SlidersHorizontal,
   PanelLeft,
   ChevronRight,
   Folder,
 } from 'lucide-react';
-import {
-  formatMatrixTag,
-  parseSearchInput,
-  buildVisibleMatrixGroups,
-  SYNTAX_SHORTCUTS,
-} from '@/utils/matrixFilter';
+import { parseSearchInput } from '@/utils/matrixFilter';
 
 export const Toolbar: React.FC = () => {
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const searchInputRef = useRef<HTMLInputElement>(null);
-  const mentionMenuRef = useRef<HTMLDivElement>(null);
-  const syntaxMenuRef = useRef<HTMLDivElement>(null);
-
-
-  const [mentionOpen, setMentionOpen] = useState(false);
-  const [mentionQuery, setMentionQuery] = useState('');
-  const [mentionStartPos, setMentionStartPos] = useState<number>(0);
-  const [selectedIndex, setSelectedIndex] = useState<number>(0);
-  const [syntaxHelpOpen, setSyntaxHelpOpen] = useState(false);
-
-  const { data: catalog = [], isError: catalogError, isLoading: catalogLoading } = useCatalogQuery();
+  const {
+    data: catalog = [],
+    groups: visibleGroups,
+    staleEdits,
+    incomplete,
+    more,
+    waiting,
+    total,
+    shown,
+    loadMore,
+    refetch,
+    isError: catalogError,
+    isLoading: catalogLoading,
+  } = useCatalogQuery();
   const { data: folders = [] } = useFoldersQuery();
   const saveMutation = useSaveSystemMutation();
   const deleteMutation = useDeleteSystemMutation();
@@ -69,10 +63,11 @@ export const Toolbar: React.FC = () => {
     draftSheets,
     activeSheetIndex,
     searchQuery,
-    columnFilter,
     statusFilter,
     isEditMode,
     edits,
+    localStatus,
+    clearDraft,
     uiError,
     setDraftMatrix,
     createNewEmptyMatrix,
@@ -105,65 +100,8 @@ export const Toolbar: React.FC = () => {
   const singleSystemSheets =
     activeSystemId === 'DRAFT' ? draftSheets : currentSystem ? currentSystem.sheets : [];
 
-  const visibleGroups = buildVisibleMatrixGroups({
-    catalog,
-    folders,
-    activeFolderId,
-    activeSystemId,
-    draftName,
-    draftSheets,
-    activeSheetIndex,
-    searchQuery,
-    columnFilter,
-    statusFilter,
-  });
-
   const allVisibleRows = visibleGroups.flatMap((g) => g.rows);
   const testableCount = allVisibleRows.filter((r) => r.meta.isTestable).length;
-
-  const availableColumns: DetectedColumn[] = [];
-  const seenTitles = new Set<string>();
-  visibleGroups.forEach((g) => {
-    g.columns.forEach((c) => {
-      if (!seenTitles.has(c.headerTitle)) {
-        seenTitles.add(c.headerTitle);
-        availableColumns.push(c);
-      }
-    });
-  });
-
-  const qNormalized = mentionQuery.toLowerCase().replace(/_/g, ' ');
-  const filteredMentions = mentionOpen
-    ? catalog.filter(
-        (sys) =>
-          sys.name.toLowerCase().includes(qNormalized) ||
-          formatMatrixTag(sys.name).toLowerCase().includes(mentionQuery.toLowerCase())
-      )
-    : [];
-
-  useEffect(() => {
-    const handleClickOutside = (e: MouseEvent) => {
-      const target = e.target as Node;
-      if (
-        mentionMenuRef.current &&
-        !mentionMenuRef.current.contains(target) &&
-        searchInputRef.current &&
-        !searchInputRef.current.contains(target)
-      ) {
-        setMentionOpen(false);
-      }
-      if (
-        syntaxMenuRef.current &&
-        !syntaxMenuRef.current.contains(target) &&
-        searchInputRef.current &&
-        !searchInputRef.current.contains(target)
-      ) {
-        setSyntaxHelpOpen(false);
-      }
-    };
-    document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, []);
 
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -187,14 +125,13 @@ export const Toolbar: React.FC = () => {
       activeSystemId === 'DRAFT'
         ? (draftName || 'Новая матрица').trim()
         : currentSystem?.name || 'Матрица';
-    const targetSheets =
-      activeSystemId === 'DRAFT' ? draftSheets : currentSystem?.sheets || [];
-    const targetFolderId =
-      activeSystemId === 'DRAFT' ? draftFolderId : currentSystem?.folderId;
+    const targetSheets = activeSystemId === 'DRAFT' ? draftSheets : currentSystem?.sheets || [];
+    const targetFolderId = activeSystemId === 'DRAFT' ? draftFolderId : currentSystem?.folderId;
 
     if (!targetSheets.length) return;
     try {
       await saveMutation.mutateAsync({
+        draftGeneration: useMatrixStore.getState().draftGeneration,
         id: currentSystem?.id,
         version: currentSystem?.version,
         name: targetName,
@@ -206,87 +143,9 @@ export const Toolbar: React.FC = () => {
     }
   };
 
-  const handleSearchChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const val = e.target.value;
-    const cursorPos = e.target.selectionStart ?? val.length;
-    setSearchQuery(val);
-
-    const textBeforeCursor = val.slice(0, cursorPos);
-    const match = textBeforeCursor.match(/(?:^|\s)@([^\s@]*)$/);
-
-    if (match) {
-      const atIndex = textBeforeCursor.lastIndexOf('@');
-      setMentionOpen(true);
-      setSyntaxHelpOpen(false);
-      setMentionQuery(match[1]);
-      setMentionStartPos(atIndex);
-      setSelectedIndex(0);
-    } else {
-      setMentionOpen(false);
-    }
-  };
-
-  const insertMention = (sys: SavedMatrixSystem) => {
-    const input = searchInputRef.current;
-    const tag = `@${formatMatrixTag(sys.name)} `;
-    const cursorPos = input?.selectionStart ?? searchQuery.length;
-
-    const before = searchQuery.slice(0, mentionStartPos);
-    const after = searchQuery.slice(cursorPos);
-    const nextValue = `${before}${tag}${after}`;
-
-    setSearchQuery(nextValue);
-    setMentionOpen(false);
-
-    setTimeout(() => {
-      if (input) {
-        input.focus();
-        const newCursor = before.length + tag.length;
-        input.setSelectionRange(newCursor, newCursor);
-      }
-    }, 0);
-  };
-
-  const insertSyntaxToken = (token: string) => {
-    const input = searchInputRef.current;
-    const trimmed = searchQuery.trimEnd();
-    const nextValue = trimmed ? `${trimmed} ${token}` : token;
-    setSearchQuery(nextValue);
-    setSyntaxHelpOpen(false);
-
-    setTimeout(() => {
-      if (input) {
-        input.focus();
-        input.setSelectionRange(nextValue.length, nextValue.length);
-      }
-    }, 0);
-  };
-
-  const handleSearchKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (!mentionOpen || filteredMentions.length === 0) {
-      if (e.key === 'Escape') setSyntaxHelpOpen(false);
-      return;
-    }
-
-    if (e.key === 'ArrowDown') {
-      e.preventDefault();
-      setSelectedIndex((prev) => (prev + 1) % filteredMentions.length);
-    } else if (e.key === 'ArrowUp') {
-      e.preventDefault();
-      setSelectedIndex((prev) => (prev - 1 + filteredMentions.length) % filteredMentions.length);
-    } else if (e.key === 'Enter' || e.key === 'Tab') {
-      e.preventDefault();
-      insertMention(filteredMentions[selectedIndex]);
-    } else if (e.key === 'Escape') {
-      e.preventDefault();
-      setMentionOpen(false);
-    }
-  };
-
   const handleExport = async () => {
     if (visibleGroups.length === 0) return;
-    const prefix =
-      visibleGroups.length === 1 ? visibleGroups[0].systemName : 'Сводный_отчет_матриц';
+    const prefix = visibleGroups.length === 1 ? visibleGroups[0].systemName : 'Сводный_отчет_матриц';
     try {
       await exportFilteredGroupsToExcel(visibleGroups, prefix);
     } catch (error) {
@@ -297,14 +156,26 @@ export const Toolbar: React.FC = () => {
   return (
     <div className="bg-cool-gray-10/40 border-b border-rao-grey/20 shrink-0">
       <div className="px-6 py-2.5 space-y-2.5">
+        {localStatus && (
+          <span role="status" className="text-xs text-cool-gray-4">
+            {localStatus}
+          </span>
+        )}
         {pending.length > 0 && (
           <div className="flex flex-wrap gap-3 text-xs text-brand-yellow">
             <span>Несохранённые матрицы</span>
-            {pending.map(item => (
-              <button key={item.id} className="underline" onClick={() => {
-                selectSystem(item.id);
-                setSearchQuery('');
-              }}>{item.name}</button>
+            {pending.map((item) => (
+              <button
+                key={item.id}
+                className="underline"
+                onClick={() => {
+                  selectSystem(item.id);
+                  setSearchQuery('');
+                }}
+              >
+                {item.name}
+                {staleEdits.has(item.id) ? ' · на сервере новая версия' : ''}
+              </button>
             ))}
           </div>
         )}
@@ -356,7 +227,8 @@ export const Toolbar: React.FC = () => {
             {activeSystemId !== 'ALL' && activeSystemId !== 'DRAFT' && currentSystem && (
               <button
                 onClick={() => {
-                  if (confirm('Удалить матрицу «' + currentSystem.name + '»?')) deleteMutation.mutate(activeSystemId);
+                  if (confirm('Удалить матрицу «' + currentSystem.name + '»?'))
+                    deleteMutation.mutate(currentSystem);
                 }}
                 title="Удалить матрицу с бэкенда"
                 className="p-2 rounded-lg bg-cool-gray-10/50 hover:bg-brand-red/20 text-rao-grey hover:text-brand-red border border-rao-grey/20 transition"
@@ -419,7 +291,9 @@ export const Toolbar: React.FC = () => {
                         className="px-2 py-1 bg-cool-gray-10/80 border border-rao-grey/20 text-[11px] text-cool-gray-1 rounded focus:outline-none max-w-32 truncate"
                         title="Папка для сохранения матрицы"
                       >
-                        <option value="" className="bg-cool-gray-10 text-white">📁 /</option>
+                        <option value="" className="bg-cool-gray-10 text-white">
+                          📁 /
+                        </option>
                         {folders.map((f) => (
                           <option key={f.id} value={f.id} className="bg-cool-gray-10 text-white">
                             📁 {getFolderBreadcrumbString(folders, f.id)}
@@ -436,14 +310,33 @@ export const Toolbar: React.FC = () => {
                     <Save className="w-3.5 h-3.5" />
                     {saveMutation.isPending ? 'Сохранение…' : 'Сохранить в БД'}
                   </button>
+                  {activeSystemId === 'DRAFT' && (
+                    <button
+                      className="px-2 text-xs text-rao-grey"
+                      disabled={saveMutation.isPending}
+                      onClick={() => {
+                        if (confirm('Удалить локальный черновик?')) {
+                          clearDraft();
+                          selectSystem('ALL');
+                        }
+                      }}
+                    >
+                      Отменить
+                    </button>
+                  )}
                   {hasUnsavedChanges && (
-                    <button className="px-2 text-xs text-rao-grey" disabled={saveMutation.isPending}
+                    <button
+                      className="px-2 text-xs text-rao-grey"
+                      disabled={saveMutation.isPending}
                       onClick={() => {
                         if (!confirm('Отменить несохранённые изменения этой матрицы?')) return;
                         const remaining = { ...edits };
                         delete remaining[activeSystemId];
                         useMatrixStore.setState({ edits: remaining, uiError: null });
-                      }}>Отменить правки</button>
+                      }}
+                    >
+                      Отменить правки
+                    </button>
                   )}
                 </div>
               )}
@@ -470,185 +363,64 @@ export const Toolbar: React.FC = () => {
 
           {/* Правая часть: умный поиск по столбцам, статус и экспорт */}
           <div className="flex items-center gap-2 w-full xl:w-auto justify-end flex-wrap">
-            <div className="relative">
-              <Search className="w-4 h-4 absolute left-3 top-2 text-rao-grey pointer-events-none" />
-              <input
-                ref={searchInputRef}
-                type="text"
-                placeholder="Поиск: src:10.194 dst:sber tcp:443 @матрица..."
-                value={searchQuery}
-                onChange={handleSearchChange}
-                onKeyDown={handleSearchKeyDown}
-                className="pl-9 pr-14 py-1.5 bg-black/60 border border-rao-grey/20 rounded-lg text-xs text-cool-gray-1 placeholder-cool-gray-4 focus:outline-none focus:border-brand-cyan w-80 font-mono"
-              />
-
-              <div className="absolute right-2 top-1.5 flex items-center gap-1">
-                {searchQuery && (
-                  <button
-                    type="button"
-                    onClick={() => setSearchQuery('')}
-                    className="p-0.5 text-rao-grey hover:text-white"
-                    title="Очистить поиск"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSyntaxHelpOpen((prev) => !prev);
-                    setMentionOpen(false);
-                  }}
-                  title="Фильтры по столбцам (src:, dst:, tcp:, udp:, role:)"
-                  className={`p-0.5 rounded transition ${
-                    syntaxHelpOpen
-                      ? 'text-brand-cyan bg-brand-cyan/15'
-                      : 'text-rao-grey hover:text-white'
-                  }`}
-                >
-                  <SlidersHorizontal className="w-3.5 h-3.5" />
-                </button>
-              </div>
-
-              {/* Меню быстрых префиксов столбцов */}
-              {syntaxHelpOpen && (
-                <div
-                  ref={syntaxMenuRef}
-                  className="absolute right-0 top-full mt-1.5 w-80 bg-cool-gray-10 border border-rao-grey/30 rounded-lg shadow-2xl z-50 p-2.5 space-y-2"
-                >
-                  <div className="flex items-center justify-between text-[11px] text-rao-grey border-b border-rao-grey/20 pb-1.5">
-                    <span className="font-medium text-white">Фильтр по столбцам</span>
-                    <span className="text-[10px] text-rao-grey font-mono">
-                      , = ИЛИ &nbsp;|&nbsp; - = НЕ
-                    </span>
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-1">
-                    {SYNTAX_SHORTCUTS.map((item) => (
-                      <button
-                        key={item.token}
-                        type="button"
-                        onClick={() => insertSyntaxToken(item.token)}
-                        className="flex flex-col px-2 py-1.5 rounded bg-black/80 hover:bg-rao-blue/40 border border-rao-grey/20 text-left transition"
-                      >
-                        <span className="text-[11px] font-mono font-semibold text-brand-cyan">
-                          {item.token}
-                        </span>
-                        <span className="text-[10px] text-rao-grey truncate">
-                          {item.label}
-                        </span>
-                      </button>
-                    ))}
-                  </div>
-
-                  {availableColumns.length > 0 && (
-                    <div className="pt-1 border-t border-rao-grey/20 space-y-1">
-                      <div className="text-[10px] text-rao-grey">Столбцы таблицы:</div>
-                      <div className="flex flex-wrap gap-1 max-h-24 overflow-y-auto">
-                        {availableColumns.map((col) => {
-                          const shortHeader = col.headerTitle.split(/[\s(]/)[0];
-                          const prefix = `${shortHeader}:`;
-                          return (
-                            <button
-                              key={col.headerTitle}
-                              type="button"
-                              onClick={() => insertSyntaxToken(prefix)}
-                              className="px-2 py-0.5 rounded bg-black/80 hover:bg-rao-blue/40 border border-rao-grey/20 text-[10px] text-cool-gray-1 truncate max-w-full transition"
-                              title={`Искать в столбце «${col.headerTitle}»`}
-                            >
-                              {col.headerTitle}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {/* Меню выбора @матрицы */}
-              {mentionOpen && (
-                <div
-                  ref={mentionMenuRef}
-                  className="absolute left-0 top-full mt-1.5 w-72 bg-cool-gray-10 border border-rao-grey/30 rounded-lg shadow-2xl z-50 overflow-hidden"
-                >
-                  <div className="px-3 py-1.5 bg-black/80 border-b border-rao-grey/20 flex items-center justify-between text-[11px] text-rao-grey">
-                    <span className="flex items-center gap-1 font-medium text-white">
-                      <AtSign className="w-3 h-3 text-brand-cyan" />
-                      Выберите матрицу
-                    </span>
-                    <span className="text-[10px] text-cool-gray-4">↑↓ Enter</span>
-                  </div>
-
-                  {filteredMentions.length > 0 ? (
-                    <div className="max-h-56 overflow-y-auto p-1">
-                      {filteredMentions.map((sys, idx) => {
-                        const isActive = idx === selectedIndex;
-                        const rulesCount = sys.sheets.reduce((acc, s) => acc + s.rows.length, 0);
-                        return (
-                          <button
-                            key={sys.id}
-                            type="button"
-                            onMouseEnter={() => setSelectedIndex(idx)}
-                            onClick={() => insertMention(sys)}
-                            className={`w-full flex items-center justify-between px-2.5 py-2 rounded-md text-xs text-left transition ${
-                              isActive
-                                ? 'bg-rao-blue text-white border border-brand-cyan/50'
-                                : 'text-cool-gray-1 hover:bg-rao-blue/30'
-                            }`}
-                          >
-                            <div className="truncate pr-2">
-                              <span className="font-mono font-medium">
-                                @{formatMatrixTag(sys.name)}
-                              </span>
-                              <span
-                                className={`block text-[10px] truncate ${
-                                  isActive ? 'text-brand-sky' : 'text-rao-grey'
-                                }`}
-                              >
-                                {sys.name}
-                              </span>
-                            </div>
-                            <span
-                              className={`text-[10px] px-1.5 py-0.5 rounded shrink-0 ${
-                                isActive
-                                  ? 'bg-rao-blue/80 text-white'
-                                  : 'bg-black/60 text-rao-grey'
-                              }`}
-                            >
-                              {rulesCount} пр.
-                            </span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  ) : (
-                    <div className="p-3 text-center text-xs text-rao-grey">
-                      Матрица не найдена
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
-
+            <MatrixSearch />
             <select
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value)}
               className="px-2.5 py-1.5 bg-black/60 border border-rao-grey/20 rounded-lg text-xs text-cool-gray-1 focus:outline-none focus:border-brand-cyan cursor-pointer"
             >
-              <option value="all" className="bg-cool-gray-10 text-white">Все статусы</option>
-              <option value="accessible" className="bg-cool-gray-10 text-brand-lightgreen">Доступен</option>
-              <option value="partial" className="bg-cool-gray-10 text-brand-yellow">Частично доступно</option>
-              <option value="incomplete" className="bg-cool-gray-10 text-brand-yellow">Неполная проверка</option>
-              <option value="blocked" className="bg-cool-gray-10 text-brand-red">Закрыт</option>
-              <option value="error" className="bg-cool-gray-10 text-brand-yellow">Ошибка API</option>
-              <option value="untestable" className="bg-cool-gray-10 text-rao-grey">Недоступно</option>
-              <option value="idle" className="bg-cool-gray-10 text-cool-gray-4">Не проверен</option>
+              <option value="all" className="bg-cool-gray-10 text-white">
+                Все статусы
+              </option>
+              <option value="accessible" className="bg-cool-gray-10 text-brand-lightgreen">
+                Доступен
+              </option>
+              <option value="partial" className="bg-cool-gray-10 text-brand-yellow">
+                Частично доступно
+              </option>
+              <option value="incomplete" className="bg-cool-gray-10 text-brand-yellow">
+                Неполная проверка
+              </option>
+              <option value="blocked" className="bg-cool-gray-10 text-brand-red">
+                Закрыт
+              </option>
+              <option value="error" className="bg-cool-gray-10 text-brand-yellow">
+                Ошибка API
+              </option>
+              <option value="untestable" className="bg-cool-gray-10 text-rao-grey">
+                Недоступно
+              </option>
+              <option value="idle" className="bg-cool-gray-10 text-cool-gray-4">
+                Не проверен
+              </option>
             </select>
 
+            {catalogError && (
+              <button className="text-xs text-brand-yellow" onClick={() => void refetch()}>
+                Повторить загрузку
+              </button>
+            )}
+            {more && (
+              <div className="flex items-center gap-2 text-xs text-cool-gray-1">
+                <span>
+                  {shown} из {total} матриц
+                </span>
+                <button disabled={waiting} className="text-brand-cyan" onClick={() => loadMore()}>
+                  Ещё
+                </button>
+                <button disabled={waiting} className="text-brand-cyan" onClick={() => loadMore(true)}>
+                  Загрузить все
+                </button>
+              </div>
+            )}
             {allVisibleRows.length > 0 && (
               <>
                 <button
+                  disabled={
+                    incomplete &&
+                    !(hasUnsavedChanges && !isMultiMatrixMode) &&
+                    activeSystemId !== 'DRAFT'
+                  }
                   onClick={handleExport}
                   title="Экспортировать текущую (отфильтрованную) таблицу в Excel"
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-cool-gray-10/50 hover:bg-cool-gray-10 text-cool-gray-1 text-xs font-medium border border-rao-grey/20 hover:border-brand-cyan transition"
@@ -658,14 +430,16 @@ export const Toolbar: React.FC = () => {
                 </button>
 
                 <button
-                  disabled={batchCheckMutation.isPending || testableCount === 0}
+                  disabled={
+                    (incomplete && activeSystemId !== 'DRAFT') ||
+                    batchCheckMutation.isPending ||
+                    testableCount === 0
+                  }
                   onClick={() => batchCheckMutation.mutate(allVisibleRows)}
                   className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-rao-orange hover:bg-rao-orange/90 text-white text-xs font-bold transition disabled:opacity-40 disabled:cursor-not-allowed shadow-md hover:shadow-rao-orange/20"
                 >
                   <Play className="w-3.5 h-3.5 fill-current" />
-                  {batchCheckMutation.isPending
-                    ? 'Проверка...'
-                    : `Проверить (${testableCount})`}
+                  {batchCheckMutation.isPending ? 'Проверка...' : `Проверить (${testableCount})`}
                 </button>
               </>
             )}

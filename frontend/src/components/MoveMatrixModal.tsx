@@ -8,26 +8,25 @@ interface MoveMatrixModalProps {
   onClose: () => void;
   matrix: SavedMatrixSystem | null;
   folders: MatrixFolder[];
-  onMove: (systemId: string, folderId: string | null) => Promise<void> | void;
+  onMove: (systemId: string, folderId: string | null, version: number) => Promise<void> | void;
 }
 
 const MoveMatrixDialog: React.FC<{
   onClose: () => void;
   matrix: SavedMatrixSystem;
   folders: MatrixFolder[];
-  onMove: (systemId: string, folderId: string | null) => Promise<void> | void;
+  onMove: (systemId: string, folderId: string | null, version: number) => Promise<void> | void;
 }> = ({ onClose, matrix, folders, onMove }) => {
   const [selectedFolderId, setSelectedFolderId] = useState<string | null>(matrix.folderId ?? null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const currentFolderStr =
-    getFolderBreadcrumbString(folders, matrix.folderId) || '/ (без папки)';
+  const currentFolderStr = getFolderBreadcrumbString(folders, matrix.folderId) || '/ (без папки)';
 
   const handleConfirm = async () => {
     if (isSubmitting) return;
     try {
       setIsSubmitting(true);
-      await onMove(matrix.id, selectedFolderId);
+      await onMove(matrix.id, selectedFolderId, matrix.version);
       onClose();
     } catch {
       // handled
