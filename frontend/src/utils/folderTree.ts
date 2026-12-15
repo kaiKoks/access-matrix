@@ -61,13 +61,17 @@ export function buildFolderTree(
 }
 
 export function getDescendantFolderIds(folders: MatrixFolder[], folderId: string): string[] {
-  const result: string[] = [];
-  const children = folders.filter((f) => f.parentId === folderId);
-  for (const child of children) {
-    result.push(child.id);
-    result.push(...getDescendantFolderIds(folders, child.id));
+  const children = new Map<string, string[]>();
+  for (const folder of folders) {
+    if (!folder.parentId) continue;
+    const ids = children.get(folder.parentId) ?? [];
+    ids.push(folder.id);
+    children.set(folder.parentId, ids);
   }
-  return result;
+  const found = new Set([folderId]);
+  for (const id of found) for (const child of children.get(id) ?? []) found.add(child);
+  found.delete(folderId);
+  return [...found];
 }
 
 export function getFolderPath(
@@ -77,7 +81,9 @@ export function getFolderPath(
   if (!folderId) return [];
   const path: MatrixFolder[] = [];
   let curr = folders.find((f) => f.id === folderId);
-  while (curr) {
+  const visited = new Set<string>();
+  while (curr && !visited.has(curr.id)) {
+    visited.add(curr.id);
     path.unshift(curr);
     curr = curr.parentId ? folders.find((f) => f.id === curr?.parentId) : undefined;
   }

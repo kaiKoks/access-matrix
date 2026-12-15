@@ -43,7 +43,8 @@ interface ZabbixWritableHost {
   }>;
 }
 
-const VMWARE_UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const VMWARE_UUID_REGEX =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function ipToUint32(ip: string): number | null {
   const parts = ip.trim().split('.');
@@ -83,7 +84,10 @@ function isIpInRange(ip: string, startIp: string, endIp: string): boolean {
 @Injectable()
 export class ZabbixApiService {
   private readonly logger = new Logger(ZabbixApiService.name);
-  private cachedWritableHosts: { list: ZabbixWritableHost[]; fetchedAt: number } | null = null;
+  private cachedWritableHosts: {
+    list: ZabbixWritableHost[];
+    fetchedAt: number;
+  } | null = null;
 
   private get apiUrl(): string {
     return (process.env.ZABBIX_API_URL || '').trim();
@@ -98,7 +102,11 @@ export class ZabbixApiService {
     throw new BadGatewayException(message);
   }
 
-  async rpcCall<T>(method: string, params: Record<string, any> | any[], id = 1): Promise<T> {
+  async rpcCall<T>(
+    method: string,
+    params: Record<string, any> | any[],
+    id = 1,
+  ): Promise<T> {
     if (!this.apiUrl) {
       this.fail('Не задан ZABBIX_API_URL в файле backend/.env');
     }
@@ -133,7 +141,9 @@ export class ZabbixApiService {
           signal: AbortSignal.timeout(15000),
         });
       } catch (err: any) {
-        const cause = err.cause ? ` [${err.cause.code || err.cause.message || ''}]` : '';
+        const cause = err.cause
+          ? ` [${err.cause.code || err.cause.message || ''}]`
+          : '';
         this.fail(
           `Сетевая ошибка при обращении к Zabbix API (${this.apiUrl}): ${err.message}${cause}`,
         );
@@ -158,7 +168,9 @@ export class ZabbixApiService {
 
     if (
       data.error &&
-      /unexpected parameter\s*["']?auth["']?/i.test(`${data.error.message} ${data.error.data || ''}`)
+      /unexpected parameter\s*["']?auth["']?/i.test(
+        `${data.error.message} ${data.error.data || ''}`,
+      )
     ) {
       data = await sendRequest(true);
     }
@@ -174,7 +186,10 @@ export class ZabbixApiService {
 
   private async getWritableAgentHosts(): Promise<ZabbixWritableHost[]> {
     const now = Date.now();
-    if (this.cachedWritableHosts && now - this.cachedWritableHosts.fetchedAt < 60_000) {
+    if (
+      this.cachedWritableHosts &&
+      now - this.cachedWritableHosts.fetchedAt < 60_000
+    ) {
       return this.cachedWritableHosts.list;
     }
 
@@ -183,7 +198,15 @@ export class ZabbixApiService {
       filter: { status: 0 },
       editable: true,
       with_interfaces: true,
-      selectInterfaces: ['interfaceid', 'type', 'main', 'ip', 'dns', 'available', 'error'],
+      selectInterfaces: [
+        'interfaceid',
+        'type',
+        'main',
+        'ip',
+        'dns',
+        'available',
+        'error',
+      ],
     });
 
     const agentHosts = (writableHosts || []).filter((h) =>
@@ -197,10 +220,17 @@ export class ZabbixApiService {
   private buildScannerInfo(host: ZabbixWritableHost): ScannerHostInfo {
     const agentInterface =
       host.interfaces.find(
-        (i) => Number(i.type) === 1 && Number(i.main) === 1 && String(i.available) === '1',
+        (i) =>
+          Number(i.type) === 1 &&
+          Number(i.main) === 1 &&
+          String(i.available) === '1',
       ) ||
-      host.interfaces.find((i) => Number(i.type) === 1 && String(i.available) === '1') ||
-      host.interfaces.find((i) => Number(i.type) === 1 && Number(i.main) === 1) ||
+      host.interfaces.find(
+        (i) => Number(i.type) === 1 && String(i.available) === '1',
+      ) ||
+      host.interfaces.find(
+        (i) => Number(i.type) === 1 && Number(i.main) === 1,
+      ) ||
       host.interfaces.find((i) => Number(i.type) === 1)!;
 
     return {
@@ -216,7 +246,9 @@ export class ZabbixApiService {
     if (VMWARE_UUID_REGEX.test(host.host.trim())) {
       return false;
     }
-    return host.interfaces.some((i) => Number(i.type) === 1 && String(i.available) === '1');
+    return host.interfaces.some(
+      (i) => Number(i.type) === 1 && String(i.available) === '1',
+    );
   }
 
   async resolveSourceTarget(rawSource: string): Promise<ResolvedSourceTarget> {
@@ -230,7 +262,9 @@ export class ZabbixApiService {
       const activeSubnetHost = agentHosts.find(
         (h) =>
           this.hasActiveGreenAgent(h) &&
-          h.interfaces.some((i) => Number(i.type) === 1 && i.ip && isIpInCidr(i.ip, cidr)),
+          h.interfaces.some(
+            (i) => Number(i.type) === 1 && i.ip && isIpInCidr(i.ip, cidr),
+          ),
       );
 
       if (!activeSubnetHost) {
@@ -242,7 +276,8 @@ export class ZabbixApiService {
 
       const info = this.buildScannerInfo(activeSubnetHost);
       const matchedIp =
-        activeSubnetHost.interfaces.find((i) => i.ip && isIpInCidr(i.ip, cidr))?.ip || '';
+        activeSubnetHost.interfaces.find((i) => i.ip && isIpInCidr(i.ip, cidr))
+          ?.ip || '';
 
       return {
         hostInfo: info,
@@ -260,7 +295,8 @@ export class ZabbixApiService {
         (h) =>
           this.hasActiveGreenAgent(h) &&
           h.interfaces.some(
-            (i) => Number(i.type) === 1 && i.ip && isIpInRange(i.ip, startIp, endIp),
+            (i) =>
+              Number(i.type) === 1 && i.ip && isIpInRange(i.ip, startIp, endIp),
           ),
       );
 
@@ -273,7 +309,9 @@ export class ZabbixApiService {
 
       const info = this.buildScannerInfo(activeRangeHost);
       const matchedIp =
-        activeRangeHost.interfaces.find((i) => i.ip && isIpInRange(i.ip, startIp, endIp))?.ip || '';
+        activeRangeHost.interfaces.find(
+          (i) => i.ip && isIpInRange(i.ip, startIp, endIp),
+        )?.ip || '';
 
       return {
         hostInfo: info,
@@ -377,13 +415,14 @@ export class ZabbixApiService {
     }
 
     const targetKeysSet = new Set(uniqueSpecsMap.keys());
-    let resultMap = await this.fetchHostItemsMap(hostInfo.hostid, targetKeysSet);
+    let resultMap = await this.fetchHostItemsMap(
+      hostInfo.hostid,
+      targetKeysSet,
+    );
 
     const missingSpecs = Array.from(uniqueSpecsMap.entries())
       .filter(([norm]) => !resultMap.has(norm))
       .map(([, spec]) => spec);
-
-    let hasNewlyCreated = false;
 
     for (const spec of missingSpecs) {
       const itemPayload: Record<string, any> = {
@@ -401,7 +440,6 @@ export class ZabbixApiService {
 
       try {
         await this.rpcCall<{ itemids: string[] }>('item.create', itemPayload);
-        hasNewlyCreated = true;
       } catch (err: any) {
         if (!/already exists/i.test(err?.message || '')) {
           throw err;
@@ -413,47 +451,43 @@ export class ZabbixApiService {
       resultMap = await this.fetchHostItemsMap(hostInfo.hostid, targetKeysSet);
     }
 
-    const allItems = Array.from(resultMap.values());
-    const triggerExecuteNow = async (items: ZabbixItemResult[]) => {
-      const validIds = items.filter((i) => i.state !== '1').map((i) => i.itemid);
-      if (validIds.length === 0) return;
-      try {
-        await this.rpcCall(
-          'task.create',
-          validIds.map((itemid) => ({
-            type: 6,
-            request: { itemid },
-          })),
-        );
-      } catch {
-        // Игнорируем до синхронизации кэша
-      }
-    };
+    const previous = new Map(
+      Array.from(
+        resultMap.values(),
+        (item) => [item.itemid, Number(item.lastclock) || 0] as const,
+      ),
+    );
+    const valid = Array.from(resultMap.values()).filter(
+      (item) => item.state !== '1',
+    );
+    if (!valid.length) return resultMap;
+    const started = Math.floor(Date.now() / 1000);
+    await this.rpcCall(
+      'task.create',
+      valid.map(({ itemid }) => ({
+        type: 6,
+        request: { itemid },
+      })),
+    );
 
-    await triggerExecuteNow(allItems);
-
-    const hasNeverPolled =
-      hasNewlyCreated ||
-      allItems.some((i) => i.state !== '1' && (!i.lastclock || i.lastclock === '0'));
-
-    const maxAttempts = hasNeverPolled ? 6 : 1;
-    const delayMs = hasNeverPolled ? 2500 : 1200;
-
-    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-      await new Promise((r) => setTimeout(r, delayMs));
+    const fresh = (item: ZabbixItemResult) =>
+      Number(item.lastclock) >= started &&
+      Number(item.lastclock) > (previous.get(item.itemid) ?? 0);
+    for (let attempt = 0; attempt < 6; attempt++) {
+      await new Promise((resolve) => setTimeout(resolve, 1500));
       resultMap = await this.fetchHostItemsMap(hostInfo.hostid, targetKeysSet);
-
-      const pendingItems = Array.from(resultMap.values()).filter(
-        (i) => i.state !== '1' && (!i.lastclock || i.lastclock === '0'),
-      );
-
-      if (pendingItems.length === 0) {
+      if (
+        Array.from(resultMap.values()).every(
+          (item) => item.state === '1' || fresh(item),
+        )
+      )
         break;
-      }
-
-      await triggerExecuteNow(pendingItems);
     }
-
+    for (const [key, item] of resultMap) {
+      if (item.state !== '1' && !fresh(item)) {
+        resultMap.set(key, { ...item, lastclock: '0', lastvalue: '' });
+      }
+    }
     return resultMap;
   }
 }

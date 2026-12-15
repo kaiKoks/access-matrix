@@ -2,6 +2,8 @@ export type NetworkCheckStatus =
   | 'idle'
   | 'checking'
   | 'accessible'
+  | 'partial'
+  | 'incomplete'
   | 'blocked'
   | 'untestable'
   | 'error';
@@ -60,6 +62,8 @@ export interface DynamicMatrixRow {
   meta: ParsedNetworkMeta;
   checkStatus: NetworkCheckStatus;
   socketResults?: SocketCheckItem[];
+  checkRequest?: number;
+  checkMode?: 'mock' | 'zabbix';
   checkLog?: string;
   errorMessage?: string;
   lastCheckedAt?: string;
@@ -86,6 +90,7 @@ export interface MatrixFolder {
 }
 
 export interface SavedMatrixSystem {
+  version: number;
   id: string;
   name: string;
   folderId: string | null;

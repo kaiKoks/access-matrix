@@ -120,6 +120,7 @@ export const RowDetailDrawer: React.FC = () => {
           </div>
 
           <div className="p-3.5 rounded-xl bg-black/40 border border-rao-grey/20 flex items-center justify-between gap-2">
+            {selectedRow.checkMode === 'mock' && <strong className="text-brand-yellow">ДЕМО </strong>}
             <StatusBadge
               status={selectedRow.checkStatus}
               reason={selectedRow.meta.untestableReason}

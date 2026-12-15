@@ -1,4 +1,5 @@
-import * as XLSX from 'xlsx';
+import { recomputeRowMeta } from './excelParser';
+import { resetCheck, withMeta } from '../utils/rowState';
 import type {
   DynamicMatrixRow,
   MatrixFolder,
@@ -82,18 +83,32 @@ export async function moveSystemOnBackend(
 
 export async function fetchCatalogFromBackend(): Promise<SavedMatrixSystem[]> {
   const res = await fetch(`${API_BASE}/catalog`);
-  return await handleApiResponse<SavedMatrixSystem[]>(res);
+  const systems = await handleApiResponse<SavedMatrixSystem[]>(res);
+  return systems.map(system => ({
+    ...system,
+    sheets: system.sheets.map(sheet => ({
+      ...sheet,
+      rows: sheet.rows.map(row => {
+        const updated = withMeta(row, recomputeRowMeta(row.rawValues, sheet.columns));
+        // Ранее сохранённые результаты не различали демо и реальную проверку.
+        return !updated.checkMode || updated.checkStatus === 'checking' ? resetCheck(updated) : updated;
+      }),
+    })),
+  }));
 }
 
 export async function saveSystemToBackend(
   name: string,
   sheets: ParsedMatrixSheet[],
-  folderId?: string | null
+  folderId?: string | null,
+  id?: string,
+  version?: number
 ): Promise<SavedMatrixSystem> {
-  const res = await fetch(`${API_BASE}/catalog`, {
-    method: 'POST',
+  const path = id ? '/' + encodeURIComponent(id) : '';
+  const res = await fetch(`${API_BASE}/catalog${path}`, {
+    method: id ? 'PATCH' : 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ name, sheets, folderId }),
+    body: JSON.stringify({ name, sheets, folderId, version }),
   });
   return await handleApiResponse<SavedMatrixSystem>(res);
 }
@@ -108,7 +123,8 @@ export async function deleteSystemFromBackend(id: string): Promise<void> {
 }
 
 export interface CheckRuleApiResponse {
-  status: 'accessible' | 'blocked' | 'untestable';
+  mode: 'mock' | 'zabbix';
+  status: 'partial' | 'incomplete' | 'accessible' | 'blocked' | 'untestable';
   socketResults: SocketCheckItem[];
   log: string;
   checkedAt: string;
@@ -198,6 +214,7 @@ export function buildAllSocketCombinations(row: DynamicMatrixRow): SocketCheckIt
                 ? `net.udp.port[${cleanDest},${port}]`
                 : `net.tcp.port[${cleanDest},${port}]`;
 
+            if (items.length >= 1000) return items;
             items.push({
               id: `${src}->${dst}:${port}/${portGroup.protocol}`,
               source: src,
@@ -207,7 +224,7 @@ export function buildAllSocketCombinations(row: DynamicMatrixRow): SocketCheckIt
               zabbixKey,
               lastvalue: '0',
               lastclock: 0,
-              status: 'blocked',
+              status: 'untestable',
             });
           }
         }
@@ -221,11 +238,15 @@ export function buildAllSocketCombinations(row: DynamicMatrixRow): SocketCheckIt
 function formatRowStatusForExcel(row: DynamicMatrixRow): string {
   const testableSockets =
     row.socketResults?.filter((s) => s.status !== 'untestable') || [];
-  const total = testableSockets.length;
+  const total = row.socketResults?.length ?? 0; // Включая непроверенные соединения.
   const open = testableSockets.filter((s) => s.status === 'accessible').length;
   const countSuffix = total > 0 ? ` (${open}/${total})` : '';
 
   switch (row.checkStatus) {
+    case 'partial':
+      return `Частично доступно${countSuffix}`;
+    case 'incomplete':
+      return `Неполная проверка${countSuffix}`;
     case 'accessible':
       return `Доступен${countSuffix}`;
     case 'blocked':
@@ -241,10 +262,11 @@ function formatRowStatusForExcel(row: DynamicMatrixRow): string {
   }
 }
 
-export function exportFilteredGroupsToExcel(
+export async function exportFilteredGroupsToExcel(
   groups: MatrixViewGroup[],
   customFileName?: string
-): void {
+): Promise<void> {
+  const XLSX = await import('xlsx');
   const wb = XLSX.utils.book_new();
   const usedSheetNames = new Set<string>();
 
@@ -286,7 +308,7 @@ export function exportFilteredGroupsToExcel(
 
       return [
         row.__rowNumber,
-        formatRowStatusForExcel(row),
+        (row.checkMode === 'mock' ? 'ДЕМО · ' : '') + formatRowStatusForExcel(row),
         ...group.columns.map((col) => String(row.rawValues[col.key] ?? '')),
         socketSummary,
       ];

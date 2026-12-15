@@ -14,6 +14,9 @@ export class MatrixSystemEntity {
   @Column({ type: 'varchar', length: 64 })
   updatedAt!: string;
 
+  @Column({ type: 'int', default: 1 })
+  version!: number;
+
   @Column({ type: 'jsonb', nullable: true })
   sheets!: any[];
 }

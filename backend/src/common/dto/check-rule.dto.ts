@@ -23,7 +23,8 @@ export interface SocketCheckItem {
 }
 
 export class CheckRuleResponseDto {
-  status!: 'accessible' | 'blocked' | 'untestable';
+  mode!: 'mock' | 'zabbix';
+  status!: 'partial' | 'incomplete' | 'accessible' | 'blocked' | 'untestable';
   socketResults!: SocketCheckItem[];
   log!: string;
   checkedAt!: string;

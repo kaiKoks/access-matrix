@@ -1,3 +1,5 @@
+import { initializing } from './modules/catalog/catalog.service.js';
+import { CatalogIntegrity1797200000000 } from './modules/catalog/catalog.migration.js';
 import { Module, Logger } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { TypeOrmModule, TypeOrmModuleOptions } from '@nestjs/typeorm';
@@ -17,59 +19,41 @@ import { MatrixFolderEntity } from './modules/catalog/entities/matrix-folder.ent
       inject: [ConfigService],
       useFactory: (config: ConfigService): TypeOrmModuleOptions => ({
         type: 'postgres',
-        host: config.get<string>('DB_HOST', '10.194.222.31'),
+        host: config.get<string>('DB_HOST', 'localhost'),
         port: Number(config.get<number>('DB_PORT', 5432)),
         username: config.get<string>('DB_USERNAME', 'matrix_lan'),
         password: config.get<string>('DB_PASSWORD'),
         database: config.get<string>('DB_NAME', 'it'),
         entities: [MatrixSystemEntity, MatrixFolderEntity],
-        synchronize: true,
+        synchronize: false,
+        migrations: [CatalogIntegrity1797200000000],
+        migrationsRun: true,
+        migrationsTableName: 'matrix_migrations',
+        manualInitialization: true,
         connectTimeoutMS: 3000,
-        retryAttempts: 0, // Отключаем блокирующие ретраи NestJS
         ssl:
-          config.get<string>('DB_SSL', 'false') === 'true'
-            ? { rejectUnauthorized: false }
+          config.get('DB_SSL') === 'true'
+            ? { rejectUnauthorized: true }
             : false,
       }),
       dataSourceFactory: async (options) => {
         const logger = new Logger('Database');
-        const dataSource = new DataSource(options!);
-
-        // Фоновая функция с бесконечными ретраями
-        const connectWithRetry = async () => {
-          while (!dataSource.isInitialized) {
-            try {
-              await dataSource.driver?.disconnect().catch(() => {});
-              await dataSource.initialize();
-              logger.log(
-                'Успешное подключение к PostgreSQL! Автономный режим отключен.',
-              );
-              break;
-            } catch (error) {
-              const msg =
-                error instanceof Error ? error.message : String(error);
-              logger.warn(
-                `БД недоступна (${msg}). Повторная попытка через 10 сек...`,
-              );
-              await new Promise((resolve) => setTimeout(resolve, 10000));
-            }
+        const source = new DataSource(options!);
+        initializing.add(source);
+        const connect = async () => {
+          try {
+            await source.initialize();
+            initializing.delete(source);
+            logger.log('Каталог PostgreSQL готов');
+          } catch (error) {
+            logger.warn(
+              `Каталог недоступен. Повтор через 10 секунд. ${error instanceof Error ? error.message : ''}`,
+            );
+            setTimeout(() => void connect(), 10000).unref();
           }
         };
-
-        // Пробуем подключиться первый раз при старте (не дольше connectTimeoutMS)
-        try {
-          await dataSource.initialize();
-          logger.log('Успешное подключение к PostgreSQL при старте');
-        } catch (error) {
-          const msg = error instanceof Error ? error.message : String(error);
-          logger.warn(
-            `БД недоступна при старте (${msg}). Запуск в автономном режиме с фоновым переподключением.`,
-          );
-          // Запускаем бесконечный цикл в фоне (БЕЗ await, чтобы не тормозить старт приложения)
-          void connectWithRetry();
-        }
-
-        return dataSource;
+        await connect();
+        return source;
       },
     }),
     CheckerModule,

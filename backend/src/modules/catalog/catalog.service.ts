@@ -1,306 +1,350 @@
 import {
   BadRequestException,
+  ConflictException,
   Injectable,
   NotFoundException,
-  OnModuleInit,
   ServiceUnavailableException,
 } from '@nestjs/common';
-import { DataSource, In, Repository } from 'typeorm';
+import { randomUUID } from 'node:crypto';
+import {
+  DataSource,
+  EntityManager,
+  In,
+  IsNull,
+  QueryFailedError,
+} from 'typeorm';
 import { MatrixSystemEntity } from './entities/matrix-system.entity.js';
 import { MatrixFolderEntity } from './entities/matrix-folder.entity.js';
 
-export interface SavedMatrixSystem {
-  id: string;
-  name: string;
-  folderId: string | null;
-  updatedAt: string;
-  sheets: any[];
+export const initializing = new WeakSet<DataSource>();
+
+function cleanName(value: unknown): string {
+  if (typeof value !== 'string' || !value.trim() || value.trim().length > 255) {
+    throw new BadRequestException(
+      'Укажите название длиной от 1 до 255 символов',
+    );
+  }
+  return value.trim();
 }
 
-export interface MatrixFolder {
-  id: string;
-  name: string;
-  parentId: string | null;
-  order: number;
-  createdAt: string;
-  updatedAt?: string;
+function folderId(value: unknown): string | null {
+  if (value === null) return null;
+  if (typeof value !== 'string' || !value.trim() || value.length > 128) {
+    throw new BadRequestException('Некорректный идентификатор папки');
+  }
+  return value;
+}
+
+function object(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === 'object' && !Array.isArray(value);
+}
+
+export function normalizeSheets(sheets: unknown, id: string, name: string) {
+  if (!Array.isArray(sheets) || !sheets.length)
+    throw new BadRequestException('Нет листов');
+  const names = new Set<string>();
+  return sheets.map((sheet: unknown) => {
+    if (
+      !object(sheet) ||
+      typeof sheet.sheetName !== 'string' ||
+      !sheet.sheetName.trim() ||
+      names.has(sheet.sheetName) ||
+      !Array.isArray(sheet.rows) ||
+      !Array.isArray(sheet.columns) ||
+      !sheet.columns.length ||
+      !sheet.columns.every(
+        (col: unknown) =>
+          object(col) &&
+          typeof col.key === 'string' &&
+          typeof col.headerTitle === 'string' &&
+          typeof col.semanticRole === 'string',
+      )
+    ) {
+      throw new BadRequestException(
+        'Неверная структура листа или повтор имени',
+      );
+    }
+    const sheetName = sheet.sheetName;
+    names.add(sheetName);
+    const rows = sheet.rows.map((row: unknown, index: number) => {
+      if (
+        !object(row) ||
+        !object(row.rawValues) ||
+        !object(row.meta) ||
+        !Array.isArray(row.meta.sources) ||
+        !Array.isArray(row.meta.destinations) ||
+        !row.meta.sources.every((v: unknown) => typeof v === 'string') ||
+        !row.meta.destinations.every((v: unknown) => typeof v === 'string') ||
+        !Array.isArray(row.meta.ports) ||
+        !row.meta.ports.every(
+          (v: unknown) =>
+            object(v) &&
+            (v.protocol === 'TCP' || v.protocol === 'UDP') &&
+            Array.isArray(v.list) &&
+            v.list.every((port: unknown) => typeof port === 'string'),
+        ) ||
+        typeof row.meta.isTestable !== 'boolean'
+      ) {
+        throw new BadRequestException(
+          `Лист «${sheetName}», ошибка в строке ${index + 1}`,
+        );
+      }
+      const { checkRequest: _request, ...data } = row;
+      return {
+        ...data,
+        meta: row.meta,
+        __id: `${id}_${sheetName}_${index + 1}`,
+        __rowNumber: index + 1,
+        __systemId: id,
+        __systemName: name,
+        __sheetName: sheetName,
+        checkStatus: row.checkStatus === 'checking' ? 'idle' : row.checkStatus,
+      };
+    });
+    return {
+      ...sheet,
+      rows,
+      stats: {
+        totalRows: rows.length,
+        testableRows: rows.filter((row) => row.meta.isTestable).length,
+      },
+    };
+  });
 }
 
 @Injectable()
-export class CatalogService implements OnModuleInit {
+export class CatalogService {
   constructor(private readonly dataSource: DataSource) {}
 
-  async onModuleInit(): Promise<void> {}
-
-  private get matrixRepo(): Repository<MatrixSystemEntity> {
-    if (!this.dataSource.isInitialized) {
-      throw new ServiceUnavailableException('База данных временно недоступна (автономный режим)');
+  private async run<T>(
+    action: (manager: EntityManager) => Promise<T>,
+    write = false,
+  ): Promise<T> {
+    if (!this.dataSource.isInitialized || initializing.has(this.dataSource)) {
+      throw new ServiceUnavailableException('База данных пока недоступна');
     }
-    return this.dataSource.getRepository(MatrixSystemEntity);
-  }
-
-  private get folderRepo(): Repository<MatrixFolderEntity> {
-    if (!this.dataSource.isInitialized) {
-      throw new ServiceUnavailableException('База данных временно недоступна (автономный режим)');
-    }
-    return this.dataSource.getRepository(MatrixFolderEntity);
-  }
-
-  // -------------------------------------------------------------
-  // Папки (Folders)
-  // -------------------------------------------------------------
-
-  async getAllFolders(): Promise<MatrixFolderEntity[]> {
-    if (!this.dataSource.isInitialized) {
-      return [];
-    }
-    return this.folderRepo.find({
-      order: { order: 'ASC', name: 'ASC' },
-    });
-  }
-
-  async createFolder(name: string, parentId?: string | null): Promise<MatrixFolderEntity> {
-    const cleanName = (name || 'Новая папка').trim();
-    if (!cleanName) {
-      throw new BadRequestException('Название папки не может быть пустым');
-    }
-
-    if (parentId) {
-      const parent = await this.folderRepo.findOne({ where: { id: parentId } });
-      if (!parent) {
-        throw new NotFoundException(`Родительская папка с ID=${parentId} не найдена`);
+    try {
+      if (!write) return await action(this.dataSource.manager);
+      return await this.dataSource.transaction(async (manager) => {
+        // Все операции изменения дерева и проверка уникальности используют одну блокировку.
+        await manager.query('SELECT pg_advisory_xact_lock(142793, 1)');
+        return action(manager);
+      });
+    } catch (error) {
+      const cause =
+        error instanceof QueryFailedError ? error.driverError : error;
+      const code = object(cause) ? String(cause.code) : '';
+      if (/^(08|57P0|ECONN|ETIMEDOUT|EHOSTUNREACH|ENOTFOUND)/.test(code)) {
+        throw new ServiceUnavailableException(
+          'Потеряно соединение с базой данных',
+        );
       }
+      throw error;
     }
-
-    const folder: MatrixFolderEntity = {
-      id: `folder_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
-      name: cleanName,
-      parentId: parentId || null,
-      order: 0,
-      createdAt: new Date().toLocaleString('ru-RU'),
-      updatedAt: new Date().toLocaleString('ru-RU'),
-    };
-
-    return this.folderRepo.save(folder);
   }
 
-  async updateFolder(
+  getAllFolders() {
+    return this.run((m) =>
+      m.find(MatrixFolderEntity, { order: { order: 'ASC', name: 'ASC' } }),
+    );
+  }
+
+  private async requireFolder(m: EntityManager, id: string | null) {
+    if (id !== null && !(await m.existsBy(MatrixFolderEntity, { id }))) {
+      throw new NotFoundException('Папка не найдена');
+    }
+  }
+
+  createFolder(name: string, parentId: string | null = null) {
+    return this.run(async (m) => {
+      await this.requireFolder(m, folderId(parentId));
+      const now = new Date().toISOString();
+      return m.save(MatrixFolderEntity, {
+        id: randomUUID(),
+        name: cleanName(name),
+        parentId,
+        order: 0,
+        createdAt: now,
+        updatedAt: now,
+      });
+    }, true);
+  }
+
+  updateFolder(
     id: string,
     update: { name?: string; parentId?: string | null; order?: number },
-  ): Promise<MatrixFolderEntity> {
-    const folder = await this.folderRepo.findOne({ where: { id } });
-    if (!folder) {
-      throw new NotFoundException(`Папка с ID=${id} не найдена`);
-    }
-
-    if (update.name !== undefined) {
-      const cleanName = update.name.trim();
-      if (!cleanName) {
-        throw new BadRequestException('Название папки не может быть пустым');
+  ) {
+    return this.run(async (m) => {
+      const folder = await m.findOneBy(MatrixFolderEntity, { id });
+      if (!folder) throw new NotFoundException('Папка не найдена');
+      if (update.name !== undefined) folder.name = cleanName(update.name);
+      if (update.order !== undefined) {
+        if (
+          !Number.isInteger(update.order) ||
+          Math.abs(update.order) > 2147483647
+        )
+          throw new BadRequestException('Некорректный порядок папки');
+        folder.order = update.order;
       }
-      folder.name = cleanName;
-    }
-
-    if (update.order !== undefined) {
-      folder.order = update.order;
-    }
-
-    if (update.parentId !== undefined) {
-      if (update.parentId === id) {
-        throw new BadRequestException('Папка не может быть родителем самой себя');
-      }
-
-      if (update.parentId) {
-        const allFolders = await this.folderRepo.find();
-        let curr = allFolders.find((f) => f.id === update.parentId);
-        while (curr && curr.parentId) {
-          if (curr.parentId === id) {
-            throw new BadRequestException('Нельзя переместить папку внутрь её собственной подпапки');
-          }
-          curr = allFolders.find((f) => f.id === curr?.parentId);
+      if (update.parentId !== undefined) {
+        const parent = folderId(update.parentId);
+        const parents = new Map(
+          (await m.find(MatrixFolderEntity)).map((f) => [f.id, f.parentId]),
+        );
+        const seen = new Set([id]);
+        let current = parent;
+        while (current !== null) {
+          if (seen.has(current))
+            throw new BadRequestException('Циклическая вложенность папок');
+          if (!parents.has(current))
+            throw new NotFoundException('Родительская папка не найдена');
+          seen.add(current);
+          current = parents.get(current)!;
         }
-        folder.parentId = update.parentId;
-      } else {
-        folder.parentId = null;
+        folder.parentId = parent;
       }
-    }
-
-    folder.updatedAt = new Date().toLocaleString('ru-RU');
-    return this.folderRepo.save(folder);
+      folder.updatedAt = new Date().toISOString();
+      return m.save(MatrixFolderEntity, folder);
+    }, true);
   }
 
-  async deleteFolder(
-    id: string,
-    deleteContents = false,
-  ): Promise<{ deleted: boolean; affectedMatrices: number }> {
-    const targetFolder = await this.folderRepo.findOne({ where: { id } });
-    if (!targetFolder) {
-      return { deleted: false, affectedMatrices: 0 };
-    }
-
-    const allFolders = await this.folderRepo.find();
-
-    const getDescendantIds = (rootId: string): string[] => {
-      const children = allFolders.filter((f) => f.parentId === rootId);
-      const res: string[] = [];
-      for (const child of children) {
-        res.push(child.id);
-        res.push(...getDescendantIds(child.id));
+  deleteFolder(id: string, deleteContents = false) {
+    return this.run(async (m) => {
+      const folders = await m.find(MatrixFolderEntity);
+      const target = folders.find((f) => f.id === id);
+      if (!target) return { deleted: false, affectedMatrices: 0 };
+      if (deleteContents) {
+        const children = new Map<string, string[]>();
+        for (const f of folders)
+          if (f.parentId) {
+            const list = children.get(f.parentId) ?? [];
+            list.push(f.id);
+            children.set(f.parentId, list);
+          }
+        const ids = new Set([id]);
+        for (const key of ids)
+          for (const child of children.get(key) ?? []) ids.add(child);
+        const result = await m.delete(MatrixSystemEntity, {
+          folderId: In([...ids]),
+        });
+        await m.delete(MatrixFolderEntity, { id: In([...ids]) });
+        return { deleted: true, affectedMatrices: result.affected ?? 0 };
       }
-      return res;
-    };
-
-    const descendantFolderIds = getDescendantIds(id);
-    const allAffectedFolderIds = [id, ...descendantFolderIds];
-
-    let affectedCount = 0;
-
-    if (deleteContents) {
-      // Удаляем все матрицы внутри удаляемой папки и всех её подпапок
-      const matrices = await this.matrixRepo.find({
-        where: { folderId: In(allAffectedFolderIds) },
+      const updatedAt = new Date().toISOString();
+      const names = await m.find(MatrixSystemEntity, {
+        select: { name: true, folderId: true },
+        where: [{ folderId: id }, { folderId: target.parentId ?? IsNull() }],
       });
-      affectedCount = matrices.length;
-      if (matrices.length > 0) {
-        await this.matrixRepo.delete(matrices.map((m) => m.id));
+      const existing = new Set(
+        names.filter((s) => s.folderId !== id).map((s) => s.name.toLowerCase()),
+      );
+      if (
+        names.some(
+          (s) => s.folderId === id && existing.has(s.name.toLowerCase()),
+        )
+      ) {
+        throw new ConflictException(
+          'В родительской папке уже есть одноимённая матрица',
+        );
       }
-      // Удаляем все папки
-      await this.folderRepo.delete(allAffectedFolderIds);
-    } else {
-      // Безопасный режим: перемещаем матрицы на уровень выше (в parentId удаляемой папки)
-      const targetParentId = targetFolder.parentId ?? null;
-      const matrices = await this.matrixRepo.find({
-        where: { folderId: id },
-      });
-      affectedCount = matrices.length;
-      for (const m of matrices) {
-        m.folderId = targetParentId;
-        await this.matrixRepo.save(m);
-      }
+      const result = await m.update(
+        MatrixSystemEntity,
+        { folderId: id },
+        { folderId: target.parentId, updatedAt, version: () => 'version + 1' },
+      );
+      await m.update(
+        MatrixFolderEntity,
+        { parentId: id },
+        { parentId: target.parentId, updatedAt },
+      );
+      await m.delete(MatrixFolderEntity, { id });
+      return { deleted: true, affectedMatrices: result.affected ?? 0 };
+    }, true);
+  }
 
-      // Перемещаем дочерние папки на уровень выше
-      const childFolders = allFolders.filter((f) => f.parentId === id);
-      for (const child of childFolders) {
-        child.parentId = targetParentId;
-        await this.folderRepo.save(child);
-      }
-
-      // Удаляем только саму папку
-      await this.folderRepo.delete(id);
-    }
-
-    console.log(
-      `[Catalog] Удалена папка ID=${id} (каскадно: ${deleteContents}, затронуто матриц: ${affectedCount})`,
+  getAllSystems() {
+    return this.run(async (m) =>
+      (await m.find(MatrixSystemEntity)).map((system) => {
+        system.sheets ??= [];
+        return system;
+      }),
     );
-    return { deleted: true, affectedMatrices: affectedCount };
   }
 
-  // -------------------------------------------------------------
-  // Матрицы (Matrix Systems)
-  // -------------------------------------------------------------
-
-  async getAllSystems(): Promise<SavedMatrixSystem[]> {
-    if (!this.dataSource.isInitialized) {
-      return [];
-    }
-    const list = await this.matrixRepo.find();
-    return list
-      .filter(
-        (sys) =>
-          Array.isArray(sys.sheets) &&
-          sys.sheets.some((sh) => Array.isArray(sh.rows) && sh.rows.length > 0),
-      )
-      .map((sys) => ({
-        id: sys.id,
-        name: sys.name,
-        folderId: sys.folderId ?? null,
-        updatedAt: sys.updatedAt,
-        sheets: sys.sheets,
-      }));
-  }
-
-  async saveSystem(
+  private async unique(
+    m: EntityManager,
     name: string,
-    sheets: any[],
-    folderId?: string | null,
-  ): Promise<SavedMatrixSystem> {
-    const cleanName = (name || 'Матрица').trim();
-    const list = await this.matrixRepo.find();
-    const existing = list.find(
-      (s) => s.name.toLowerCase() === cleanName.toLowerCase(),
-    );
-
-    const sysId = existing ? existing.id : `sys_${Date.now()}`;
-    const assignedFolderId =
-      folderId !== undefined ? folderId : existing ? existing.folderId ?? null : null;
-
-    const normalizedSheets = (sheets || [])
-      .filter((sh) => Array.isArray(sh.rows) && sh.rows.length > 0)
-      .map((sh) => ({
-        ...sh,
-        rows: sh.rows.map((r: any, idx: number) => ({
-          ...r,
-          __id: `${sysId}_${sh.sheetName}_${r.__rowNumber || idx + 1}`,
-          __systemId: sysId,
-          __systemName: cleanName,
-          __sheetName: sh.sheetName,
-        })),
-      }));
-
-    const totalRows = normalizedSheets.reduce((acc, s) => acc + s.rows.length, 0);
-    console.log(
-      `[Catalog] Сохранена матрица "${cleanName}" в БД (папка: ${assignedFolderId || 'корень'}, листов: ${normalizedSheets.length}, строк: ${totalRows})`,
-    );
-
-    const record: SavedMatrixSystem = {
-      id: sysId,
-      name: cleanName,
-      folderId: assignedFolderId,
-      updatedAt: new Date().toLocaleString('ru-RU'),
-      sheets: normalizedSheets,
-    };
-
-    await this.matrixRepo.save(record);
-    return record;
+    parent: string | null,
+    id: string,
+  ) {
+    const match = await m
+      .createQueryBuilder(MatrixSystemEntity, 'matrix')
+      .where('LOWER(matrix.name) = LOWER(:name)', { name })
+      .andWhere('matrix.folderId IS NOT DISTINCT FROM :parent', { parent })
+      .andWhere('matrix.id <> :id', { id })
+      .getExists();
+    if (match)
+      throw new ConflictException(
+        'В этой папке уже есть матрица с таким названием',
+      );
   }
 
-  async moveSystem(
-    systemId: string,
-    targetFolderId: string | null,
-  ): Promise<SavedMatrixSystem> {
-    const system = await this.matrixRepo.findOne({ where: { id: systemId } });
-    if (!system) {
-      throw new NotFoundException(`Матрица с ID=${systemId} не найдена`);
-    }
-
-    if (targetFolderId) {
-      const folder = await this.folderRepo.findOne({ where: { id: targetFolderId } });
-      if (!folder) {
-        throw new NotFoundException(`Папка с ID=${targetFolderId} не найдена`);
-      }
-    }
-
-    system.folderId = targetFolderId ?? null;
-    system.updatedAt = new Date().toLocaleString('ru-RU');
-    await this.matrixRepo.save(system);
-
-    console.log(
-      `[Catalog] Матрица "${system.name}" (ID=${systemId}) перемещена в папку ID=${targetFolderId ?? 'корень'}`,
-    );
-
-    return {
-      id: system.id,
-      name: system.name,
-      folderId: system.folderId,
-      updatedAt: system.updatedAt,
-      sheets: system.sheets,
-    };
+  saveSystem(
+    name: string,
+    sheets: unknown,
+    parent?: string | null,
+    id?: string,
+    version?: number,
+  ) {
+    const title = cleanName(name);
+    const key = id ?? randomUUID();
+    const normalized = normalizeSheets(sheets, key, title);
+    return this.run(async (m) => {
+      const old = id
+        ? await m.findOne(MatrixSystemEntity, {
+            where: { id },
+            select: { id: true, version: true, folderId: true },
+          })
+        : null;
+      if (id && !old) throw new NotFoundException('Матрица удалена');
+      if (old && old.version !== version)
+        throw new ConflictException(
+          'Матрица изменилась. Экспортируйте свои правки и обновите страницу',
+        );
+      const target =
+        parent === undefined ? (old?.folderId ?? null) : folderId(parent);
+      await this.requireFolder(m, target);
+      await this.unique(m, title, target, key);
+      const record = {
+        id: key,
+        name: title,
+        folderId: target,
+        version: (old?.version ?? 0) + 1,
+        updatedAt: new Date().toISOString(),
+        sheets: normalized,
+      };
+      await m.save(MatrixSystemEntity, record);
+      return record;
+    }, true);
   }
 
-  async deleteSystem(id: string): Promise<{ deleted: boolean }> {
-    const result = await this.matrixRepo.delete(id);
-    const deleted = (result.affected ?? 0) > 0;
-    console.log(`[Catalog] Удалена матрица ID=${id} из БД (успешно: ${deleted})`);
-    return { deleted };
+  moveSystem(id: string, target: string | null) {
+    return this.run(async (m) => {
+      const system = await m.findOneBy(MatrixSystemEntity, { id });
+      if (!system) throw new NotFoundException('Матрица не найдена');
+      await this.requireFolder(m, folderId(target));
+      await this.unique(m, system.name, target, id);
+      system.folderId = target;
+      system.updatedAt = new Date().toISOString();
+      system.version++;
+      return m.save(MatrixSystemEntity, system);
+    }, true);
+  }
+
+  deleteSystem(id: string) {
+    return this.run(async (m) => {
+      const result = await m.delete(MatrixSystemEntity, { id });
+      return { deleted: (result.affected ?? 0) > 0 };
+    }, true);
   }
 }

@@ -1,5 +1,10 @@
 import {
+  BadRequestException,
   Body,
+  Injectable,
+  type PipeTransform,
+  type ArgumentMetadata,
+  UsePipes,
   Controller,
   Delete,
   Get,
@@ -10,6 +15,20 @@ import {
 } from '@nestjs/common';
 import { CatalogService } from './catalog.service.js';
 
+@Injectable()
+class CatalogBodyPipe implements PipeTransform {
+  transform(value: unknown, metadata: ArgumentMetadata) {
+    if (
+      metadata.type === 'body' &&
+      (!value || typeof value !== 'object' || Array.isArray(value))
+    ) {
+      throw new BadRequestException('Ожидается объект JSON');
+    }
+    return value;
+  }
+}
+
+@UsePipes(CatalogBodyPipe)
 @Controller('api/catalog')
 export class CatalogController {
   constructor(private readonly catalogService: CatalogService) {}
@@ -62,8 +81,34 @@ export class CatalogController {
   }
 
   @Post()
-  async save(@Body() body: { name: string; sheets: any[]; folderId?: string | null }) {
-    return this.catalogService.saveSystem(body.name, body.sheets, body.folderId);
+  async save(
+    @Body() body: { name: string; sheets: unknown; folderId?: string | null },
+  ) {
+    return this.catalogService.saveSystem(
+      body.name,
+      body.sheets,
+      body.folderId,
+    );
+  }
+
+  @Patch(':id')
+  update(
+    @Param('id') id: string,
+    @Body()
+    body: {
+      name: string;
+      sheets: unknown;
+      folderId?: string | null;
+      version: number;
+    },
+  ) {
+    return this.catalogService.saveSystem(
+      body.name,
+      body.sheets,
+      body.folderId,
+      id,
+      body.version,
+    );
   }
 
   @Delete(':id')

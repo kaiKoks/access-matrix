@@ -224,7 +224,7 @@ export const MatrixTable: React.FC = () => {
     setRenamingCol(null);
   };
 
-  if (isError && activeSystemId !== 'DRAFT') {
+  if (isError && !catalog.length && activeSystemId !== 'DRAFT') {
     return (
       <div className="flex-1 flex flex-col items-center justify-center p-12 text-center">
         <div className="max-w-md bg-cool-gray-10/40 border border-brand-red/40 rounded-xl p-6 space-y-3 shadow-xl">
@@ -293,10 +293,7 @@ export const MatrixTable: React.FC = () => {
               })
             : group.rows;
 
-        const groupSystemId =
-          activeSystemId === 'DRAFT'
-            ? 'DRAFT'
-            : sortedRows[0]?.__systemId || activeSystemId;
+        const groupSystemId = group.systemId ?? activeSystemId;
 
         const totalTableCols = group.columns.length + 3 + (isEditMode ? 1 : 0);
 
@@ -558,6 +555,7 @@ export const MatrixTable: React.FC = () => {
                             {row.__rowNumber}
                           </td>
                           <td className="py-2.5 px-4 text-center align-middle whitespace-nowrap">
+                            {row.checkMode === 'mock' && <strong className="text-brand-yellow">ДЕМО </strong>}
                             <StatusBadge
                               status={row.checkStatus}
                               reason={row.meta.untestableReason}
@@ -588,7 +586,7 @@ export const MatrixTable: React.FC = () => {
                                     type="text"
                                     value={String(val ?? '')}
                                     onChange={(e) =>
-                                      updateCellValue(row.__id, col.key, e.target.value)
+                                      updateCellValue(row, col.key, e.target.value)
                                     }
                                     placeholder={col.headerTitle}
                                     className="w-full px-2 py-1.5 bg-black/60 border border-rao-grey/20 rounded text-xs text-white focus:outline-none focus:border-brand-cyan"
@@ -632,7 +630,7 @@ export const MatrixTable: React.FC = () => {
 
                               {isEditMode && (
                                 <button
-                                  onClick={() => deleteRowFromGroup(row.__id)}
+                                  onClick={() => deleteRowFromGroup(row)}
                                   title="Удалить строку"
                                   className="p-1.5 rounded-lg bg-cool-gray-10/50 hover:bg-brand-red text-cool-gray-4 hover:text-white border border-rao-grey/20 transition"
                                 >

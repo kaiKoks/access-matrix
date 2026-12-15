@@ -1,4 +1,4 @@
-import * as XLSX from 'xlsx';
+import type * as XLSX from 'xlsx';
 import type {
   DynamicMatrixRow,
   DetectedColumn,
@@ -84,14 +84,12 @@ export function recomputeRowMeta(
       if (list.length > 0) ports.push({ raw: strVal, list, protocol: 'UDP' });
     }
     if (col.semanticRole === 'port') {
-      const list = extractPortTokens(strVal);
-      if (list.length > 0) {
-        const isUdp = /udp/i.test(strVal) || protoColVal === 'UDP';
-        ports.push({
-          raw: strVal,
-          list,
-          protocol: isUdp ? 'UDP' : 'TCP',
-        });
+      let protocol: 'TCP' | 'UDP' = protoColVal === 'UDP' ? 'UDP' : 'TCP';
+      for (const token of strVal.split(/[,;\n]+/)) {
+        const marker = token.match(/\b(tcp|udp)\b/i);
+        if (marker) protocol = marker[1].toUpperCase() === 'UDP' ? 'UDP' : 'TCP';
+        const list = extractPortTokens(token);
+        if (list.length) ports.push({ raw: token.trim(), list, protocol });
       }
     }
   });
@@ -137,14 +135,7 @@ export function createBlankMatrixSheet(sheetName = 'Основной'): ParsedMa
     { key: 'col_5', headerTitle: 'Примечание', semanticRole: 'term' },
   ];
 
-  const initialRaw: Record<string, string> = {
-    col_0: 'Тестовый сервис',
-    col_1: '10.194.199.68',
-    col_2: '10.194.199.11',
-    col_3: '389, 445',
-    col_4: '53',
-    col_5: 'Постоянно',
-  };
+  const initialRaw: Record<string, string> = Object.fromEntries(columns.map(c => [c.key, '']));
 
   const meta = recomputeRowMeta(initialRaw, columns);
 
@@ -187,6 +178,7 @@ function fillMergedCells(rawData: any[][], merges: XLSX.Range[] = []) {
 }
 
 export async function parseExcelMatrix(file: File): Promise<ParsedMatrixSheet[]> {
+  const XLSX = await import('xlsx');
   const buffer = await file.arrayBuffer();
   const workbook = XLSX.read(buffer, { type: 'array' });
 

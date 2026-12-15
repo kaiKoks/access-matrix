@@ -20,7 +20,6 @@ import {
   Download,
   Save,
   Database,
-  Check,
   AtSign,
   Trash2,
   AlertTriangle,
@@ -45,7 +44,6 @@ export const Toolbar: React.FC = () => {
   const mentionMenuRef = useRef<HTMLDivElement>(null);
   const syntaxMenuRef = useRef<HTMLDivElement>(null);
 
-  const [justSaved, setJustSaved] = useState(false);
 
   const [mentionOpen, setMentionOpen] = useState(false);
   const [mentionQuery, setMentionQuery] = useState('');
@@ -53,7 +51,7 @@ export const Toolbar: React.FC = () => {
   const [selectedIndex, setSelectedIndex] = useState<number>(0);
   const [syntaxHelpOpen, setSyntaxHelpOpen] = useState(false);
 
-  const { data: catalog = [] } = useCatalogQuery();
+  const { data: catalog = [], isError: catalogError, isLoading: catalogLoading } = useCatalogQuery();
   const { data: folders = [] } = useFoldersQuery();
   const saveMutation = useSaveSystemMutation();
   const deleteMutation = useDeleteSystemMutation();
@@ -74,7 +72,7 @@ export const Toolbar: React.FC = () => {
     columnFilter,
     statusFilter,
     isEditMode,
-    hasUnsavedChanges,
+    edits,
     uiError,
     setDraftMatrix,
     createNewEmptyMatrix,
@@ -86,6 +84,19 @@ export const Toolbar: React.FC = () => {
     setIsEditMode,
     setUiError,
   } = useMatrixStore();
+
+  const hasUnsavedChanges = !!edits[activeSystemId];
+  const pending = Object.values(edits);
+  const dirty = pending.length > 0 || draftSheets.length > 0;
+  useEffect(() => {
+    if (!dirty) return;
+    const warn = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = true;
+    };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [dirty]);
 
   const { matrixTags } = parseSearchInput(searchQuery);
   const isMultiMatrixMode = activeSystemId === 'ALL' || matrixTags.length > 0;
@@ -184,12 +195,12 @@ export const Toolbar: React.FC = () => {
     if (!targetSheets.length) return;
     try {
       await saveMutation.mutateAsync({
+        id: currentSystem?.id,
+        version: currentSystem?.version,
         name: targetName,
         sheets: targetSheets,
         folderId: targetFolderId,
       });
-      setJustSaved(true);
-      setTimeout(() => setJustSaved(false), 2000);
     } catch {
       // Ошибка отображается через uiError
     }
@@ -272,16 +283,31 @@ export const Toolbar: React.FC = () => {
     }
   };
 
-  const handleExport = () => {
+  const handleExport = async () => {
     if (visibleGroups.length === 0) return;
     const prefix =
       visibleGroups.length === 1 ? visibleGroups[0].systemName : 'Сводный_отчет_матриц';
-    exportFilteredGroupsToExcel(visibleGroups, prefix);
+    try {
+      await exportFilteredGroupsToExcel(visibleGroups, prefix);
+    } catch (error) {
+      setUiError(error instanceof Error ? error.message : 'Не удалось экспортировать Excel');
+    }
   };
 
   return (
     <div className="bg-cool-gray-10/40 border-b border-rao-grey/20 shrink-0">
       <div className="px-6 py-2.5 space-y-2.5">
+        {pending.length > 0 && (
+          <div className="flex flex-wrap gap-3 text-xs text-brand-yellow">
+            <span>Несохранённые матрицы</span>
+            {pending.map(item => (
+              <button key={item.id} className="underline" onClick={() => {
+                selectSystem(item.id);
+                setSearchQuery('');
+              }}>{item.name}</button>
+            ))}
+          </div>
+        )}
         {/* Фирменная шапка: Официальный логотип АО «Алтайэнергосбыт» и статус */}
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pb-2 border-b border-rao-grey/20">
           <div className="flex items-center gap-3.5">
@@ -299,8 +325,9 @@ export const Toolbar: React.FC = () => {
 
           <div className="flex items-center gap-3 text-xs">
             <div className="flex items-center gap-2 px-2.5 py-1 rounded-md bg-cool-gray-10/60 border border-rao-grey/20 text-rao-grey">
-              <span className="w-2 h-2 rounded-full bg-brand-green shadow-xs" />
-              <span className="text-[11px] font-medium text-cool-gray-1">Сервер подключен</span>
+              <span className={catalogError ? 'text-brand-red' : 'text-cool-gray-1'}>
+                {catalogError ? 'Каталог недоступен' : catalogLoading ? 'Загрузка…' : 'Каталог загружен'}
+              </span>
             </div>
             <div className="hidden md:flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-cool-gray-10/60 border border-rao-grey/20 text-[11px] text-rao-grey">
               <span>Матриц в каталоге:</span>
@@ -328,7 +355,9 @@ export const Toolbar: React.FC = () => {
 
             {activeSystemId !== 'ALL' && activeSystemId !== 'DRAFT' && currentSystem && (
               <button
-                onClick={() => deleteMutation.mutate(activeSystemId)}
+                onClick={() => {
+                  if (confirm('Удалить матрицу «' + currentSystem.name + '»?')) deleteMutation.mutate(activeSystemId);
+                }}
                 title="Удалить матрицу с бэкенда"
                 className="p-2 rounded-lg bg-cool-gray-10/50 hover:bg-brand-red/20 text-rao-grey hover:text-brand-red border border-rao-grey/20 transition"
               >
@@ -404,17 +433,18 @@ export const Toolbar: React.FC = () => {
                     onClick={handleSaveToBackend}
                     className="inline-flex items-center gap-1.5 px-3 py-1 rounded-md bg-rao-orange hover:bg-rao-orange/90 text-white text-xs font-semibold transition disabled:opacity-50 shadow-sm"
                   >
-                    {justSaved ? (
-                      <>
-                        <Check className="w-3.5 h-3.5" /> Сохранено
-                      </>
-                    ) : (
-                      <>
-                        <Save className="w-3.5 h-3.5" />
-                        {saveMutation.isPending ? 'Сохранение...' : 'Сохранить на бэк'}
-                      </>
-                    )}
+                    <Save className="w-3.5 h-3.5" />
+                    {saveMutation.isPending ? 'Сохранение…' : 'Сохранить в БД'}
                   </button>
+                  {hasUnsavedChanges && (
+                    <button className="px-2 text-xs text-rao-grey" disabled={saveMutation.isPending}
+                      onClick={() => {
+                        if (!confirm('Отменить несохранённые изменения этой матрицы?')) return;
+                        const remaining = { ...edits };
+                        delete remaining[activeSystemId];
+                        useMatrixStore.setState({ edits: remaining, uiError: null });
+                      }}>Отменить правки</button>
+                  )}
                 </div>
               )}
 
@@ -608,6 +638,8 @@ export const Toolbar: React.FC = () => {
             >
               <option value="all" className="bg-cool-gray-10 text-white">Все статусы</option>
               <option value="accessible" className="bg-cool-gray-10 text-brand-lightgreen">Доступен</option>
+              <option value="partial" className="bg-cool-gray-10 text-brand-yellow">Частично доступно</option>
+              <option value="incomplete" className="bg-cool-gray-10 text-brand-yellow">Неполная проверка</option>
               <option value="blocked" className="bg-cool-gray-10 text-brand-red">Закрыт</option>
               <option value="error" className="bg-cool-gray-10 text-brand-yellow">Ошибка API</option>
               <option value="untestable" className="bg-cool-gray-10 text-rao-grey">Недоступно</option>

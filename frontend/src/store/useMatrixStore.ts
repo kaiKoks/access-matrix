@@ -3,7 +3,7 @@ import type {
   ParsedMatrixSheet,
   DynamicMatrixRow,
   DetectedColumn,
-  NetworkCheckStatus,
+  SavedMatrixSystem,
 } from '@/types/matrix';
 import {
   createBlankMatrixSheet,
@@ -11,13 +11,7 @@ import {
   detectColumnSemanticRole,
 } from '@/services/excelParser';
 
-function resolveRowStatus(
-  currentStatus: NetworkCheckStatus,
-  isTestable: boolean
-): NetworkCheckStatus {
-  if (!isTestable) return 'untestable';
-  return currentStatus === 'untestable' ? 'idle' : currentStatus;
-}
+import { withMeta } from '@/utils/rowState';
 
 interface MatrixUiState {
   activeSystemId: string;
@@ -33,7 +27,7 @@ interface MatrixUiState {
   columnFilter: string;
   statusFilter: string;
   isEditMode: boolean;
-  hasUnsavedChanges: boolean;
+  edits: Record<string, SavedMatrixSystem>;
   uiError: string | null;
 
   setDraftMatrix: (fileName: string, sheets: ParsedMatrixSheet[], folderId?: string | null) => void;
@@ -59,11 +53,10 @@ interface MatrixUiState {
   setColumnFilter: (colKey: string) => void;
   setStatusFilter: (filter: string) => void;
   setIsEditMode: (edit: boolean) => void;
-  setHasUnsavedChanges: (val: boolean) => void;
   setUiError: (err: string | null) => void;
 }
 
-export const useMatrixStore = create<MatrixUiState>((set) => ({
+export const useMatrixStore = create<MatrixUiState>((set, get) => ({
   activeSystemId: 'ALL',
   activeFolderId: 'ALL',
   isSidebarOpen: true,
@@ -77,7 +70,7 @@ export const useMatrixStore = create<MatrixUiState>((set) => ({
   columnFilter: 'ALL',
   statusFilter: 'all',
   isEditMode: false,
-  hasUnsavedChanges: false,
+  edits: {},
   uiError: null,
 
   setActiveFolderId: (activeFolderId) =>
@@ -111,6 +104,7 @@ export const useMatrixStore = create<MatrixUiState>((set) => ({
   setDraftFolderId: (draftFolderId) => set({ draftFolderId }),
 
   setDraftMatrix: (fileName, sheets, folderId) => {
+    if (get().draftSheets.length && !confirm('Заменить несохранённый черновик?')) return;
     const cleanName =
       fileName
         .replace(/\.xlsx?$/i, '')
@@ -143,12 +137,12 @@ export const useMatrixStore = create<MatrixUiState>((set) => ({
       activeSheetIndex: 0,
       selectedRowId: null,
       columnFilter: 'ALL',
-      hasUnsavedChanges: true,
       uiError: null,
     }));
   },
 
   createNewEmptyMatrix: (name = 'Новая матрица', folderId) => {
+    if (get().draftSheets.length && !confirm('Заменить несохранённый черновик?')) return;
     const blankSheet = createBlankMatrixSheet('Основной');
     blankSheet.rows = blankSheet.rows.map((r): DynamicMatrixRow => ({
       ...r,
@@ -169,7 +163,6 @@ export const useMatrixStore = create<MatrixUiState>((set) => ({
       selectedRowId: null,
       columnFilter: 'ALL',
       isEditMode: true,
-      hasUnsavedChanges: true,
       uiError: null,
     }));
   },
@@ -185,7 +178,6 @@ export const useMatrixStore = create<MatrixUiState>((set) => ({
 
   updateDraftRow: (rowId, updater) =>
     set((state) => ({
-      hasUnsavedChanges: true,
       draftSheets: state.draftSheets.map((sh): ParsedMatrixSheet => ({
         ...sh,
         rows: sh.rows.map((r): DynamicMatrixRow => (r.__id === rowId ? updater(r) : r)),
@@ -226,12 +218,11 @@ export const useMatrixStore = create<MatrixUiState>((set) => ({
         };
       });
 
-      return { draftSheets: nextSheets, hasUnsavedChanges: true };
+      return { draftSheets: nextSheets };
     }),
 
   deleteDraftRow: (rowId) =>
     set((state) => ({
-      hasUnsavedChanges: true,
       selectedRowId: state.selectedRowId === rowId ? null : state.selectedRowId,
       draftSheets: state.draftSheets.map((sh): ParsedMatrixSheet => {
         const filtered = sh.rows
@@ -259,16 +250,14 @@ export const useMatrixStore = create<MatrixUiState>((set) => ({
           const nextRaw = { ...r.rawValues, [newColKey]: '' };
           const nextMeta = recomputeRowMeta(nextRaw, updatedCols);
           return {
-            ...r,
+            ...withMeta(r, nextMeta),
             rawValues: nextRaw,
-            meta: nextMeta,
-            checkStatus: resolveRowStatus(r.checkStatus, nextMeta.isTestable),
           };
         });
         return { ...sh, columns: updatedCols, rows: updatedRows };
       });
 
-      return { draftSheets: nextSheets, hasUnsavedChanges: true };
+      return { draftSheets: nextSheets };
     }),
 
   deleteDraftColumn: (colKey) =>
@@ -281,16 +270,14 @@ export const useMatrixStore = create<MatrixUiState>((set) => ({
           delete nextRaw[colKey];
           const nextMeta = recomputeRowMeta(nextRaw, updatedCols);
           return {
-            ...r,
+            ...withMeta(r, nextMeta),
             rawValues: nextRaw,
-            meta: nextMeta,
-            checkStatus: resolveRowStatus(r.checkStatus, nextMeta.isTestable),
           };
         });
         return { ...sh, columns: updatedCols, rows: updatedRows };
       });
 
-      return { draftSheets: nextSheets, hasUnsavedChanges: true };
+      return { draftSheets: nextSheets };
     }),
 
   renameDraftColumn: (colKey, newTitle) =>
@@ -312,19 +299,17 @@ export const useMatrixStore = create<MatrixUiState>((set) => ({
         const updatedRows = sh.rows.map((r): DynamicMatrixRow => {
           const nextMeta = recomputeRowMeta(r.rawValues, updatedCols);
           return {
-            ...r,
-            meta: nextMeta,
-            checkStatus: resolveRowStatus(r.checkStatus, nextMeta.isTestable),
+            ...withMeta(r, nextMeta),
           };
         });
         return { ...sh, columns: updatedCols, rows: updatedRows };
       });
 
-      return { draftSheets: nextSheets, hasUnsavedChanges: true };
+      return { draftSheets: nextSheets };
     }),
 
   clearDraft: () =>
-    set({ draftName: '', draftSheets: [], draftFolderId: null, hasUnsavedChanges: false }),
+    set({ draftName: '', draftSheets: [], draftFolderId: null }),
 
   selectSystem: (id) =>
     set({
@@ -332,7 +317,6 @@ export const useMatrixStore = create<MatrixUiState>((set) => ({
       activeSheetIndex: 0,
       selectedRowId: null,
       columnFilter: 'ALL',
-      hasUnsavedChanges: false,
       uiError: null,
     }),
 
@@ -346,6 +330,5 @@ export const useMatrixStore = create<MatrixUiState>((set) => ({
       isEditMode,
       selectedRowId: isEditMode ? null : state.selectedRowId,
     })),
-  setHasUnsavedChanges: (hasUnsavedChanges) => set({ hasUnsavedChanges }),
   setUiError: (uiError) => set({ uiError }),
 }));

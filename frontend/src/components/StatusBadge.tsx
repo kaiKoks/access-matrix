@@ -24,7 +24,7 @@ export const StatusBadge: React.FC<StatusBadgeProps> = ({
 }) => {
   const testableResults =
     socketResults?.filter((s) => s.status !== 'untestable') || [];
-  const total = testableResults.length;
+  const total = socketResults?.length ?? 0;
   const openCount = testableResults.filter((s) => s.status === 'accessible').length;
   const countLabel = total > 0 ? ` (${openCount}/${total})` : '';
 
@@ -37,6 +37,14 @@ export const StatusBadge: React.FC<StatusBadgeProps> = ({
         </span>
       );
 
+    case 'incomplete':
+    case 'partial':
+      return (
+        <span className="inline-flex items-center gap-1.5 rounded-full bg-brand-yellow/20 px-2.5 py-1 text-xs text-brand-yellow">
+          <AlertTriangle className="w-3.5 h-3.5" />
+          {status === 'partial' ? 'Частично доступно' : 'Неполная проверка'}{countLabel}
+        </span>
+      );
     case 'accessible':
       return (
         <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium whitespace-nowrap bg-brand-green/20 text-brand-lightgreen border border-brand-green/40">
