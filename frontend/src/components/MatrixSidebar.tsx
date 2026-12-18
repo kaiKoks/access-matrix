@@ -39,18 +39,13 @@ export const MatrixSidebar: React.FC = () => {
   const moveSystemMutation = useMoveSystemMutation();
   const deleteSystemMutation = useDeleteSystemMutation();
 
-  const {
-    activeSystemId,
-    activeFolderId,
-    isSidebarOpen,
-    expandedFolderIds,
-    toggleSidebar,
-    toggleFolderExpanded,
-    setActiveFolderId,
-    selectSystem,
-    draftSheets,
-    draftName,
-  } = useMatrixStore();
+  const activeSystemId = useMatrixStore((s) => s.activeSystemId);
+  const activeFolderId = useMatrixStore((s) => s.activeFolderId);
+  const isSidebarOpen = useMatrixStore((s) => s.isSidebarOpen);
+  const expandedFolderIds = useMatrixStore((s) => s.expandedFolderIds);
+  const draftSheets = useMatrixStore((s) => s.draftSheets);
+  const draftName = useMatrixStore((s) => s.draftName);
+  const { toggleSidebar, toggleFolderExpanded, setActiveFolderId, selectSystem } = useMatrixStore.getState();
 
   // Состояния модалок
   const [folderModalOpen, setFolderModalOpen] = useState(false);

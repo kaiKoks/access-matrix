@@ -6,7 +6,8 @@ import type { SavedMatrixSystem, DetectedColumn } from '@/types/matrix';
 import { formatMatrixTag, SYNTAX_SHORTCUTS } from '@/utils/matrixFilter';
 
 export function MatrixSearch() {
-  const { searchQuery, setSearchQuery } = useMatrixStore();
+  const searchQuery = useMatrixStore((s) => s.searchQuery);
+  const { setSearchQuery } = useMatrixStore.getState();
   const { data: catalog, groups: visibleGroups } = useCatalogQuery();
   const searchInputRef = useRef<HTMLInputElement>(null);
   const mentionMenuRef = useRef<HTMLDivElement>(null);
@@ -20,14 +21,15 @@ export function MatrixSearch() {
 
   const availableColumns: DetectedColumn[] = [];
   const seenTitles = new Set<string>();
-  visibleGroups.forEach((g) => {
-    g.columns.forEach((c) => {
-      if (!seenTitles.has(c.headerTitle)) {
-        seenTitles.add(c.headerTitle);
-        availableColumns.push(c);
-      }
+  if (syntaxHelpOpen)
+    visibleGroups.forEach((g) => {
+      g.columns.forEach((c) => {
+        if (!seenTitles.has(c.headerTitle)) {
+          seenTitles.add(c.headerTitle);
+          availableColumns.push(c);
+        }
+      });
     });
-  });
 
   const qNormalized = mentionQuery.toLowerCase().replace(/_/g, ' ');
   const filteredMentions = mentionOpen
@@ -132,7 +134,7 @@ export function MatrixSearch() {
       setSelectedIndex((prev) => (prev - 1 + filteredMentions.length) % filteredMentions.length);
     } else if (e.key === 'Enter' || e.key === 'Tab') {
       e.preventDefault();
-      insertMention(filteredMentions[selectedIndex]);
+      insertMention(filteredMentions[selectedIndex] ?? filteredMentions[0]);
     } else if (e.key === 'Escape') {
       e.preventDefault();
       setMentionOpen(false);

@@ -20,7 +20,9 @@ export function MatrixRows({
   totalTableCols: number;
   wasDraggedRef: React.RefObject<boolean>;
 }) {
-  const { isEditMode, selectedRowId, setSelectedRowId, setIsEditMode } = useMatrixStore();
+  const isEditMode = useMatrixStore((s) => s.isEditMode);
+  const selectedRowId = useMatrixStore((s) => s.selectedRowId);
+  const { setSelectedRowId, setIsEditMode } = useMatrixStore.getState();
   const checkRowMutation = useCheckRowMutation();
   const { updateCellValue, deleteRowFromGroup } = useMatrixEditorActions();
   return (

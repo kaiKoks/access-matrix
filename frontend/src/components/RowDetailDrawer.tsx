@@ -23,13 +23,11 @@ export const RowDetailDrawer: React.FC = () => {
   const { data: catalog = [] } = useCatalogQuery();
   const checkRowMutation = useCheckRowMutation();
 
-  const {
-    selectedRowId,
-    setSelectedRowId,
-    activeSystemId,
-    draftSheets,
-    isEditMode,
-  } = useMatrixStore();
+  const selectedRowId = useMatrixStore((s) => s.selectedRowId);
+  const activeSystemId = useMatrixStore((s) => s.activeSystemId);
+  const draftSheets = useMatrixStore((s) => s.draftSheets);
+  const isEditMode = useMatrixStore((s) => s.isEditMode);
+  const { setSelectedRowId } = useMatrixStore.getState();
 
   const [socketFilter, setSocketFilter] = useState<SocketFilterTab>('all');
 

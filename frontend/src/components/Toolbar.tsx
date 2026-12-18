@@ -51,24 +51,24 @@ export const Toolbar: React.FC = () => {
   const deleteMutation = useDeleteSystemMutation();
   const batchCheckMutation = useCheckBatchMutation();
 
+  const activeSystemId = useMatrixStore((s) => s.activeSystemId);
+  const activeFolderId = useMatrixStore((s) => s.activeFolderId);
+  const isSidebarOpen = useMatrixStore((s) => s.isSidebarOpen);
+  const draftFolderId = useMatrixStore((s) => s.draftFolderId);
+  const draftName = useMatrixStore((s) => s.draftName);
+  const draftSheets = useMatrixStore((s) => s.draftSheets);
+  const activeSheetIndex = useMatrixStore((s) => s.activeSheetIndex);
+  const searchQuery = useMatrixStore((s) => s.searchQuery);
+  const statusFilter = useMatrixStore((s) => s.statusFilter);
+  const isEditMode = useMatrixStore((s) => s.isEditMode);
+  const edits = useMatrixStore((s) => s.edits);
+  const localStatus = useMatrixStore((s) => s.localStatus);
+  const uiError = useMatrixStore((s) => s.uiError);
   const {
-    activeSystemId,
-    activeFolderId,
-    isSidebarOpen,
     toggleSidebar,
-    draftFolderId,
     setDraftFolderId,
     setActiveFolderId,
-    draftName,
-    draftSheets,
-    activeSheetIndex,
-    searchQuery,
-    statusFilter,
-    isEditMode,
-    edits,
-    localStatus,
     clearDraft,
-    uiError,
     setDraftMatrix,
     createNewEmptyMatrix,
     setDraftName,
@@ -78,7 +78,7 @@ export const Toolbar: React.FC = () => {
     setStatusFilter,
     setIsEditMode,
     setUiError,
-  } = useMatrixStore();
+  } = useMatrixStore.getState();
 
   const hasUnsavedChanges = !!edits[activeSystemId];
   const pending = Object.values(edits);
@@ -100,8 +100,14 @@ export const Toolbar: React.FC = () => {
   const singleSystemSheets =
     activeSystemId === 'DRAFT' ? draftSheets : currentSystem ? currentSystem.sheets : [];
 
-  const allVisibleRows = visibleGroups.flatMap((g) => g.rows);
-  const testableCount = allVisibleRows.filter((r) => r.meta.isTestable).length;
+  let visibleCount = 0;
+  let testableCount = 0;
+  for (const group of visibleGroups) {
+    visibleCount += group.rows.length;
+    for (const row of group.rows) {
+      if (row.meta.isTestable) testableCount++;
+    }
+  }
 
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -413,7 +419,7 @@ export const Toolbar: React.FC = () => {
                 </button>
               </div>
             )}
-            {allVisibleRows.length > 0 && (
+            {visibleCount > 0 && (
               <>
                 <button
                   disabled={
@@ -426,7 +432,7 @@ export const Toolbar: React.FC = () => {
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-cool-gray-10/50 hover:bg-cool-gray-10 text-cool-gray-1 text-xs font-medium border border-rao-grey/20 hover:border-brand-cyan transition"
                 >
                   <Download className="w-3.5 h-3.5 text-brand-cyan" />
-                  Экспорт ({allVisibleRows.length})
+                  Экспорт ({visibleCount})
                 </button>
 
                 <button
@@ -435,7 +441,7 @@ export const Toolbar: React.FC = () => {
                     batchCheckMutation.isPending ||
                     testableCount === 0
                   }
-                  onClick={() => batchCheckMutation.mutate(allVisibleRows)}
+                  onClick={() => batchCheckMutation.mutate(visibleGroups.flatMap((group) => group.rows))}
                   className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-rao-orange hover:bg-rao-orange/90 text-white text-xs font-bold transition disabled:opacity-40 disabled:cursor-not-allowed shadow-md hover:shadow-rao-orange/20"
                 >
                   <Play className="w-3.5 h-3.5 fill-current" />

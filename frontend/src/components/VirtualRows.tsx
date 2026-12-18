@@ -1,3 +1,4 @@
+import { observeBlock } from './rowVisibility';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 
 // Измеряем блок целиком, включая заголовки секций и многострочные ячейки.
@@ -21,16 +22,33 @@ function RowBlock({
     const body = ref.current;
     if (!body || !('IntersectionObserver' in window)) return;
     const viewport = body.closest('table')?.parentElement;
-    const observer = new IntersectionObserver(
-      ([entry]) => {
-        if (!entry.isIntersecting && body.contains(document.activeElement)) return;
-        if (!entry.isIntersecting) setHeight(entry.boundingClientRect.height);
-        setShown(entry.isIntersecting);
-      },
-      { root: viewport, rootMargin: '700px 0px' }
-    );
-    observer.observe(body);
-    return () => observer.disconnect();
+    if (!viewport) return;
+    const hide = (measuredHeight?: number) => {
+      if (!body.isConnected || body.contains(document.activeElement)) return;
+      body.removeEventListener('focusout', afterBlur);
+      setHeight(measuredHeight ?? body.getBoundingClientRect().height);
+      setShown(false);
+    };
+    let visible = false;
+    const afterBlur = () =>
+      queueMicrotask(() => {
+        if (!visible) hide();
+      });
+    const stop = observeBlock(viewport, body, (entry) => {
+      visible = entry.isIntersecting;
+      if (visible) {
+        body.removeEventListener('focusout', afterBlur);
+        setShown(true);
+      } else if (body.contains(document.activeElement)) {
+        body.addEventListener('focusout', afterBlur);
+      } else if (!body.firstElementChild?.hasAttribute('aria-hidden')) {
+        hide(entry.boundingClientRect.height);
+      }
+    });
+    return () => {
+      body.removeEventListener('focusout', afterBlur);
+      stop();
+    };
   }, []);
   return (
     <tbody ref={ref} className="divide-y divide-rao-grey/15 text-cool-gray-1">

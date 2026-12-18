@@ -29,7 +29,9 @@ export const MatrixTable: React.FC = () => {
   const { data: folders = [] } = useFoldersQuery();
   const moveSystemMutation = useMoveSystemMutation();
   const { addRowToGroup } = useMatrixEditorActions();
-  const { activeSystemId, isEditMode, setIsEditMode, createNewEmptyMatrix } = useMatrixStore();
+  const activeSystemId = useMatrixStore((s) => s.activeSystemId);
+  const isEditMode = useMatrixStore((s) => s.isEditMode);
+  const { setIsEditMode, createNewEmptyMatrix } = useMatrixStore.getState();
 
   const [sortConfig, setSortConfig] = useState<SortConfig | null>(null);
 
