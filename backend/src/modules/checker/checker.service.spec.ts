@@ -87,6 +87,7 @@ it('не подменяет источник при недоступности U
             itemid: '1',
             key_: specs[0].key,
             state: '1',
+            error: 'Unknown metric net.udp.port',
             lastvalue: '1',
             lastclock: '100',
           },
@@ -99,4 +100,20 @@ it('не подменяет источник при недоступности U
     ports: [{ list: ['53'], protocol: 'UDP' }],
   });
   expect(result.status).toBe('untestable');
+  expect(result.socketResults[0].skipReason).toContain('UDP');
 });
+
+it.each(['192.0.2.0/24', '192.0.2.1-192.0.2.254'])(
+  'выбирает доступный интерфейс внутри %s',
+  async (source) => {
+    const api = new ZabbixApiService();
+    const outside = { type: 1, main: 1, available: '1', ip: '198.51.100.1', interfaceid: '1' };
+    const inside = { ...outside, main: 0, ip: '192.0.2.5', interfaceid: '2' };
+    vi.spyOn(api, 'rpcCall').mockResolvedValue([
+      { host: 'first', interfaces: [outside, { ...inside, available: '2' }] },
+      { host: 'second', interfaces: [outside, inside] },
+    ]);
+    const result = await api.resolveSourceTarget(source);
+    expect(result.hostInfo).toMatchObject({ host: 'second', interfaceid: '2' });
+  },
+);

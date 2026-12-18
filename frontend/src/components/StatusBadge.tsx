@@ -22,13 +22,20 @@ export const StatusBadge: React.FC<StatusBadgeProps> = ({
   errorMessage,
   socketResults,
 }) => {
-  const testableResults =
-    socketResults?.filter((s) => s.status !== 'untestable') || [];
   const total = socketResults?.length ?? 0;
-  const openCount = testableResults.filter((s) => s.status === 'accessible').length;
-  const countLabel = total > 0 ? ` (${openCount}/${total})` : '';
+  const open = socketResults?.filter((s) => s.status === 'accessible').length ?? 0;
+  const closed = socketResults?.filter((s) => s.status === 'blocked').length ?? 0;
+  const label = `Доступно ${open}/${total}`;
+  let displayStatus = status;
+  if (status !== 'checking' && status !== 'error') {
+    if (!total || open + closed === 0) displayStatus = 'untestable';
+    else if (status === 'incomplete') displayStatus = 'incomplete';
+    else if (open === total) displayStatus = 'accessible';
+    else if (closed === total) displayStatus = 'blocked';
+    else displayStatus = 'partial';
+  }
 
-  switch (status) {
+  switch (displayStatus) {
     case 'checking':
       return (
         <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium whitespace-nowrap bg-brand-cyan/20 text-brand-sky border border-brand-cyan/40">
@@ -42,14 +49,14 @@ export const StatusBadge: React.FC<StatusBadgeProps> = ({
       return (
         <span className="inline-flex items-center gap-1.5 rounded-full bg-brand-yellow/20 px-2.5 py-1 text-xs text-brand-yellow">
           <AlertTriangle className="w-3.5 h-3.5" />
-          {status === 'partial' ? 'Частично доступно' : 'Неполная проверка'}{countLabel}
+          {label}
         </span>
       );
     case 'accessible':
       return (
         <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium whitespace-nowrap bg-brand-green/20 text-brand-lightgreen border border-brand-green/40">
           <CheckCircle2 className="w-3.5 h-3.5" />
-          Доступен{countLabel}
+          {label}
         </span>
       );
 
@@ -57,7 +64,7 @@ export const StatusBadge: React.FC<StatusBadgeProps> = ({
       return (
         <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium whitespace-nowrap bg-brand-red/20 text-brand-red border border-brand-red/40">
           <XCircle className="w-3.5 h-3.5" />
-          Закрыт{countLabel}
+          {label}
         </span>
       );
 
@@ -79,7 +86,7 @@ export const StatusBadge: React.FC<StatusBadgeProps> = ({
           className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium whitespace-nowrap bg-cool-gray-10/50 text-rao-grey border border-rao-grey/20 cursor-help"
         >
           <Ban className="w-3.5 h-3.5" />
-          Недоступно
+          Нет данных
         </span>
       );
 
@@ -87,7 +94,7 @@ export const StatusBadge: React.FC<StatusBadgeProps> = ({
       return (
         <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium whitespace-nowrap bg-cool-gray-10/30 text-cool-gray-4 border border-rao-grey/20">
           <Clock className="w-3.5 h-3.5" />
-          Не проверялось
+          Нет данных
         </span>
       );
   }

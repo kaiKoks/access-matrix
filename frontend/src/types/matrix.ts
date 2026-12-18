@@ -17,6 +17,7 @@ export interface SocketCheckItem {
   zabbixKey: string;
   lastvalue: '1' | '0';
   lastclock: number;
+  skipReason?: string;
   status: 'accessible' | 'blocked' | 'untestable';
 }
 

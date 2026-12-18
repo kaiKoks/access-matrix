@@ -7,7 +7,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { createServer } from 'vite';
 import react from '@vitejs/plugin-react';
 
-test('виртуализация листа из 10 000 строк при первом рендере', async () => {
+async function createTestServer() {
   const vite = await createServer({
     configFile: false,
     envDir: false,
@@ -16,6 +16,29 @@ test('виртуализация листа из 10 000 строк при пер
     server: { middlewareMode: true, hmr: false, watch: null },
     optimizeDeps: { noDiscovery: true },
   });
+  return vite;
+}
+
+test('статус учитывает пропуски в знаменателе и отличает их от закрытых связок', async () => {
+  const vite = await createTestServer();
+  try {
+    const { StatusBadge } = await vite.ssrLoadModule('/src/components/StatusBadge.tsx');
+    const render = (status, ...results) => renderToStaticMarkup(createElement(StatusBadge, {
+      status, socketResults: results.map(status => ({ status })),
+    }));
+    const mixed = render('incomplete', 'accessible', 'blocked', ...Array(14).fill('untestable'));
+    assert.match(mixed, /Доступно 1\/16/);
+    assert.match(mixed, /brand-yellow/);
+    assert.match(render('untestable', 'untestable'), /Нет данных/);
+    assert.match(render('blocked', 'blocked'), /brand-red/);
+    assert.match(render('accessible', 'accessible'), /brand-green/);
+  } finally {
+    await vite.close();
+  }
+});
+
+test('виртуализация листа из 10 000 строк при первом рендере', async () => {
+  const vite = await createTestServer();
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
   try {
     const { VirtualRows } = await vite.ssrLoadModule('/src/components/VirtualRows.tsx');

@@ -20,6 +20,11 @@ import {
 type SocketFilterTab = 'all' | 'accessible' | 'blocked' | 'untestable';
 
 export const RowDetailDrawer: React.FC = () => {
+  const id = useMatrixStore((s) => s.selectedRowId);
+  return id ? <RowDetails key={id} /> : null;
+};
+
+const RowDetails: React.FC = () => {
   const { data: catalog = [] } = useCatalogQuery();
   const checkRowMutation = useCheckRowMutation();
 
@@ -74,6 +79,13 @@ export const RowDetailDrawer: React.FC = () => {
   const openCount = displayedSockets.filter((s) => s.status === 'accessible').length;
   const blockedCount = displayedSockets.filter((s) => s.status === 'blocked').length;
   const untestableCount = displayedSockets.filter((s) => s.status === 'untestable').length;
+
+  const reasons = new Map<string, number>();
+  for (const socket of selectedRow.socketResults ?? []) {
+    if (socket.status !== 'untestable') continue;
+    const reason = socket.skipReason || 'Причина не сохранена, повторите проверку';
+    reasons.set(reason, (reasons.get(reason) ?? 0) + 1);
+  }
 
   const filteredSockets = displayedSockets.filter((s) => {
     if (socketFilter === 'all') return true;
@@ -153,6 +165,26 @@ export const RowDetailDrawer: React.FC = () => {
             </div>
           )}
         </div>
+
+        {hasActualResults && (
+          <section className="space-y-2 text-xs">
+            <h3 className="font-semibold">Результаты проверки</h3>
+            <dl className="grid grid-cols-2 gap-2 rounded-xl bg-black/30 p-3">
+              <div><dt>Всего связок</dt><dd>{displayedSockets.length}</dd></div>
+              <div className="text-brand-lightgreen"><dt>Доступно</dt><dd>{openCount}</dd></div>
+              <div className="text-brand-red"><dt>Закрыто</dt><dd>{blockedCount}</dd></div>
+              <div className="text-brand-yellow"><dt>Не проверено</dt><dd>{untestableCount}</dd></div>
+            </dl>
+            {reasons.size > 0 && (
+              <>
+                <h4 className="font-semibold">Причины пропуска</h4>
+                {Array.from(reasons, ([reason, count]) => (
+                  <p key={reason} className="break-words">{count} — {reason}</p>
+                ))}
+              </>
+            )}
+          </section>
+        )}
 
         <div className="space-y-2.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -249,6 +281,11 @@ export const RowDetailDrawer: React.FC = () => {
                     )}
                   </div>
 
+                  {hasActualResults && s.status === 'untestable' && (
+                    <p className="break-words font-sans text-brand-yellow">
+                      {s.skipReason || 'Причина не сохранена, повторите проверку'}
+                    </p>
+                  )}
                   <div className="text-cool-gray-1 break-all flex items-center gap-1.5 text-[11px]">
                     <span className="text-rao-grey">{s.source}</span>
                     <ArrowRight className="w-3 h-3 text-brand-cyan shrink-0" />

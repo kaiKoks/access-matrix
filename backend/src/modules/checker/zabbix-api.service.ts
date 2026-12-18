@@ -157,13 +157,21 @@ export class ZabbixApiService {
     };
   }
 
-  private hasActiveGreenAgent(host: ZabbixWritableHost): boolean {
-    if (VMWARE_UUID_REGEX.test(host.host.trim())) {
-      return false;
+  private findRepresentative(
+    hosts: ZabbixWritableHost[],
+    matches: (ip: string) => boolean,
+  ) {
+    for (const host of hosts) {
+      if (VMWARE_UUID_REGEX.test(host.host.trim())) continue;
+      const interfaces = host.interfaces.filter(
+        (i) => Number(i.type) === 1 && String(i.available) === '1' && i.ip && matches(i.ip),
+      );
+      if (!interfaces.length) continue;
+      const info = this.buildScannerInfo({ ...host, interfaces });
+      const matchedIp = interfaces.find((i) => i.interfaceid === info.interfaceid)!.ip;
+      return { info, matchedIp };
     }
-    return host.interfaces.some(
-      (i) => Number(i.type) === 1 && String(i.available) === '1',
-    );
+    return null;
   }
 
   async resolveSourceTarget(rawSource: string): Promise<ResolvedSourceTarget> {
@@ -174,25 +182,18 @@ export class ZabbixApiService {
     const cidrMatch = cleaned.match(/(\d{1,3}(?:\.\d{1,3}){3}\/\d{1,2})/);
     if (cidrMatch) {
       const cidr = cidrMatch[1];
-      const activeSubnetHost = agentHosts.find(
-        (h) =>
-          this.hasActiveGreenAgent(h) &&
-          h.interfaces.some(
-            (i) => Number(i.type) === 1 && i.ip && isIpInCidr(i.ip, cidr),
-          ),
+      const representative = this.findRepresentative(agentHosts, (ip) =>
+        isIpInCidr(ip, cidr),
       );
 
-      if (!activeSubnetHost) {
+      if (!representative) {
         return {
           hostInfo: null,
           reason: `В подсети Source "${cidr}" нет узлов с активным Zabbix Agent (зеленый ZBX)`,
         };
       }
 
-      const info = this.buildScannerInfo(activeSubnetHost);
-      const matchedIp =
-        activeSubnetHost.interfaces.find((i) => i.ip && isIpInCidr(i.ip, cidr))
-          ?.ip || '';
+      const { info, matchedIp } = representative;
 
       return {
         hostInfo: info,
@@ -206,27 +207,18 @@ export class ZabbixApiService {
     );
     if (rangeMatch) {
       const [, startIp, endIp] = rangeMatch;
-      const activeRangeHost = agentHosts.find(
-        (h) =>
-          this.hasActiveGreenAgent(h) &&
-          h.interfaces.some(
-            (i) =>
-              Number(i.type) === 1 && i.ip && isIpInRange(i.ip, startIp, endIp),
-          ),
+      const representative = this.findRepresentative(agentHosts, (ip) =>
+        isIpInRange(ip, startIp, endIp),
       );
 
-      if (!activeRangeHost) {
+      if (!representative) {
         return {
           hostInfo: null,
           reason: `В диапазоне Source "${startIp}-${endIp}" нет узлов с активным Zabbix Agent (зеленый ZBX)`,
         };
       }
 
-      const info = this.buildScannerInfo(activeRangeHost);
-      const matchedIp =
-        activeRangeHost.interfaces.find(
-          (i) => i.ip && isIpInRange(i.ip, startIp, endIp),
-        )?.ip || '';
+      const { info, matchedIp } = representative;
 
       return {
         hostInfo: info,

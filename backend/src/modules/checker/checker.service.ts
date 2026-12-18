@@ -306,6 +306,7 @@ export class CheckerService {
           lastvalue: '0',
           lastclock: 0,
           status: 'untestable',
+          skipReason: 'Не найден доступный агент Zabbix для источника',
         });
 
         logLines.push(
@@ -343,6 +344,13 @@ export class CheckerService {
         protocol: combo.protocol,
         zabbixKey: combo.zabbixKey,
         lastvalue,
+        skipReason: isUnsupported
+          ? combo.protocol === 'UDP' && /unknown metric.*net\.udp\.port/i.test(foundItem.error ?? '')
+            ? 'Агент не поддерживает проверку UDP'
+            : foundItem.error || 'Агент не поддерживает ключ проверки'
+          : isPending
+            ? 'Нет свежего результата от агента'
+            : undefined,
         lastclock: isUnsupported || isPending ? 0 : lastclockNum,
         status:
           isUnsupported || isPending
