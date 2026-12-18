@@ -120,3 +120,32 @@ test('виртуализация листа из 10 000 строк при пер
     await vite.close();
   }
 });
+
+test('сводка показывает одну проверенную связку из восьми и исполнителя', async () => {
+  const vite = await createTestServer();
+  const client = new QueryClient();
+  try {
+    const { RowDetailDrawer } = await vite.ssrLoadModule('/src/components/RowDetailDrawer.tsx');
+    const { CatalogProvider } = await vite.ssrLoadModule('/src/hooks/CatalogProvider.tsx');
+    const { useMatrixStore } = await vite.ssrLoadModule('/src/store/useMatrixStore.ts');
+    const row = {
+      __id: 'example', meta: { isTestable: true }, checkStatus: 'incomplete',
+      socketResults: Array.from({ length: 8 }, (_, id) => ({
+        id, protocol: 'TCP', port: '80', source: 'a', destination: 'b',
+        status: id ? 'untestable' : 'blocked', lastclock: 3600,
+        executor: { host: 'agent', ip: '192.0.2.1' },
+      })),
+    };
+    Object.assign(useMatrixStore.getInitialState(), {
+      activeSystemId: 'DRAFT', selectedRowId: row.__id, draftSheets: [{ rows: [row] }],
+    });
+    const markup = renderToStaticMarkup(createElement(QueryClientProvider, { client },
+      createElement(CatalogProvider, null, createElement(RowDetailDrawer))));
+    assert.ok(markup.includes('Проверено 1 из 8'));
+    assert.ok(markup.includes('agent (192.0.2.1)'));
+    assert.equal(markup.match(/aria-pressed=/g)?.length, 4);
+  } finally {
+    client.clear();
+    await vite.close();
+  }
+});

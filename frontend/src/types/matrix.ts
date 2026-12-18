@@ -18,6 +18,8 @@ export interface SocketCheckItem {
   lastvalue: '1' | '0';
   lastclock: number;
   skipReason?: string;
+  diagnostic?: string;
+  executor?: { host: string; ip?: string };
   status: 'accessible' | 'blocked' | 'untestable';
 }
 

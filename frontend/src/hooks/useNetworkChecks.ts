@@ -1,3 +1,4 @@
+import { checkTime } from '@/utils/checkTime';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { checkRuleOnBackend } from '@/services/networkTester';
 import type { DynamicMatrixRow } from '@/types/matrix';
@@ -32,7 +33,7 @@ export function useCheckRowMutation() {
 
       try {
         const result = await checkRuleOnBackend(row);
-        const checkedAt = result.checkedAt || new Date().toLocaleTimeString();
+        const checkedAt = result.checkedAt || checkTime.format();
 
         finish({
           checkStatus: result.status,
@@ -46,7 +47,7 @@ export function useCheckRowMutation() {
         return result;
       } catch (err: any) {
         const errorMsg = err?.message || 'Неизвестная ошибка при проверке правила';
-        const checkedAt = new Date().toLocaleTimeString();
+        const checkedAt = checkTime.format();
 
         finish({
           checkStatus: 'error',

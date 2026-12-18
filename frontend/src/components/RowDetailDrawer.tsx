@@ -1,3 +1,4 @@
+import { checkTime } from '@/utils/checkTime';
 import React, { useState, useMemo, useEffect } from 'react';
 import { useMatrixStore } from '@/store/useMatrixStore';
 import { useCatalogQuery, useCheckRowMutation } from '@/hooks/useMatrixQueries';
@@ -5,6 +6,7 @@ import { buildAllSocketCombinations } from '@/services/networkTester';
 import { StatusBadge } from '@/components/StatusBadge';
 import type { DynamicMatrixRow } from '@/types/matrix';
 import {
+  Layers,
   X,
   Play,
   CheckCircle2,
@@ -87,6 +89,13 @@ const RowDetails: React.FC = () => {
     reasons.set(reason, (reasons.get(reason) ?? 0) + 1);
   }
 
+  const stats = [
+    { id: 'all', label: 'Всего связок', count: displayedSockets.length, icon: Layers, color: 'text-brand-sky', bar: '' },
+    { id: 'accessible', label: 'Доступно', count: openCount, icon: CheckCircle2, color: 'text-brand-lightgreen', bar: 'bg-brand-lightgreen' },
+    { id: 'blocked', label: 'Закрыто', count: blockedCount, icon: XCircle, color: 'text-rose-400', bar: 'bg-rose-400' },
+    { id: 'untestable', label: 'Не проверено', count: untestableCount, icon: AlertTriangle, color: 'text-brand-sand', bar: 'bg-brand-yellow' },
+  ] as const;
+
   const filteredSockets = displayedSockets.filter((s) => {
     if (socketFilter === 'all') return true;
     return s.status === socketFilter;
@@ -168,18 +177,44 @@ const RowDetails: React.FC = () => {
 
         {hasActualResults && (
           <section className="space-y-2 text-xs">
-            <h3 className="font-semibold">Результаты проверки</h3>
-            <dl className="grid grid-cols-2 gap-2 rounded-xl bg-black/30 p-3">
-              <div><dt>Всего связок</dt><dd>{displayedSockets.length}</dd></div>
-              <div className="text-brand-lightgreen"><dt>Доступно</dt><dd>{openCount}</dd></div>
-              <div className="text-brand-red"><dt>Закрыто</dt><dd>{blockedCount}</dd></div>
-              <div className="text-brand-yellow"><dt>Не проверено</dt><dd>{untestableCount}</dd></div>
-            </dl>
+            <div className="flex items-center justify-between">
+              <h3 className="font-semibold text-white">Результаты проверки</h3>
+              <span className="text-rao-grey tabular-nums">Проверено {openCount + blockedCount} из {displayedSockets.length}</span>
+            </div>
+            <div aria-hidden="true" className="flex h-1.5 gap-0.5 overflow-hidden rounded-full">
+              {stats.map(({ id, bar, count }) => bar && count > 0 ? (
+                <span key={id} className={bar} style={{ flex: count }} />
+              ) : null)}
+            </div>
+            <div className="grid grid-cols-2 gap-2 pt-1" role="group" aria-label="Фильтр связок">
+              {stats.map(({ id, label, count, icon: Icon, color }) => (
+                <button
+                  key={id}
+                  type="button"
+                  aria-pressed={socketFilter === id}
+                  onClick={() => setSocketFilter(id)}
+                  className="flex items-center gap-2 rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-left transition hover:bg-white/10 aria-pressed:border-brand-sky/60 aria-pressed:bg-brand-cyan/10 focus-visible:outline-brand-sky"
+                >
+                  <Icon aria-hidden="true" className={`size-4 shrink-0 ${color}`} />
+                  <span className="text-cool-gray-1">{label}</span>
+                  <span className={`ml-auto text-lg font-semibold tabular-nums ${color}`}>{count}</span>
+                </button>
+              ))}
+            </div>
+            {displayedSockets.some(s => s.protocol === 'UDP' && s.status === 'accessible') && (
+              <p className="text-rao-grey">Для UDP агент возвращает 1 при ответе или тайм-ауте. Получение ответа не подтверждено.</p>
+            )}
+            {reasons.has('На агенте недоступен ключ UDP net.udp.port') && (
+              <p className="text-rao-grey">Проверьте UserParameter net.udp.port[*] на указанных исполнителях UDP.</p>
+            )}
             {reasons.size > 0 && (
               <>
                 <h4 className="font-semibold">Причины пропуска</h4>
                 {Array.from(reasons, ([reason, count]) => (
-                  <p key={reason} className="break-words">{count} — {reason}</p>
+                  <p key={reason} className="flex items-start gap-2 leading-5 text-cool-gray-1">
+                    <span className="min-w-6 rounded-md bg-brand-yellow/10 px-1 text-center font-semibold text-brand-sand">{count}</span>
+                    <span className="break-words">{reason}</span>
+                  </p>
                 ))}
               </>
             )}
@@ -189,59 +224,8 @@ const RowDetails: React.FC = () => {
         <div className="space-y-2.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-[11px] font-bold uppercase tracking-wider text-rao-grey">
-              Связки IP × Порт ({displayedSockets.length})
+              Связки IP × Порт ({filteredSockets.length})
             </span>
-
-            {hasActualResults && (
-              <div className="flex items-center gap-1 text-[10px]">
-                <button
-                  type="button"
-                  onClick={() => setSocketFilter('all')}
-                  className={`px-2 py-0.5 rounded transition ${
-                    socketFilter === 'all'
-                      ? 'bg-rao-blue text-white font-medium border border-brand-cyan/50'
-                      : 'text-rao-grey hover:text-white'
-                  }`}
-                >
-                  Все ({displayedSockets.length})
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setSocketFilter('accessible')}
-                  className={`px-2 py-0.5 rounded transition ${
-                    socketFilter === 'accessible'
-                      ? 'bg-brand-green/25 text-brand-lightgreen font-medium border border-brand-green/40'
-                      : 'text-rao-grey hover:text-brand-lightgreen'
-                  }`}
-                >
-                  Открыты ({openCount})
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setSocketFilter('blocked')}
-                  className={`px-2 py-0.5 rounded transition ${
-                    socketFilter === 'blocked'
-                      ? 'bg-brand-red/25 text-brand-red font-medium border border-brand-red/40'
-                      : 'text-rao-grey hover:text-brand-red'
-                  }`}
-                >
-                  Закрыты ({blockedCount})
-                </button>
-                {untestableCount > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => setSocketFilter('untestable')}
-                    className={`px-2 py-0.5 rounded transition ${
-                      socketFilter === 'untestable'
-                        ? 'bg-rao-blue/40 text-rao-grey font-medium border border-rao-grey/30'
-                        : 'text-rao-grey hover:text-cool-gray-1'
-                    }`}
-                  >
-                    Пропущено ({untestableCount})
-                  </button>
-                )}
-              </div>
-            )}
           </div>
 
           <div className="space-y-2 max-h-72.5 overflow-y-auto pr-1">
@@ -267,7 +251,7 @@ const RowDetails: React.FC = () => {
                     ) : s.status === 'accessible' ? (
                       <span className="text-brand-lightgreen flex items-center gap-1 font-sans text-[11px] font-medium">
                         <CheckCircle2 className="w-3.5 h-3.5" />
-                        Доступен (lastvalue: 1)
+                        {s.protocol === 'UDP' ? 'Ответ или тайм-аут (1)' : 'Доступен (1)'}
                       </span>
                     ) : s.status === 'untestable' ? (
                       <span className="text-rao-grey flex items-center gap-1 font-sans text-[11px] font-medium">
@@ -276,7 +260,7 @@ const RowDetails: React.FC = () => {
                     ) : (
                       <span className="text-brand-red flex items-center gap-1 font-sans text-[11px] font-medium">
                         <XCircle className="w-3.5 h-3.5" />
-                        Закрыт (lastvalue: 0)
+                        {s.protocol === 'UDP' ? 'Отказ или ошибка (0)' : 'Закрыт (0)'}
                       </span>
                     )}
                   </div>
@@ -285,6 +269,14 @@ const RowDetails: React.FC = () => {
                     <p className="break-words font-sans text-brand-yellow">
                       {s.skipReason || 'Причина не сохранена, повторите проверку'}
                     </p>
+                  )}
+                  {s.executor && (
+                    <p className="break-all font-sans text-rao-grey">
+                      Исполнитель · {s.executor.host}{s.executor.ip && ` (${s.executor.ip})`}
+                    </p>
+                  )}
+                  {s.diagnostic && !s.executor && (
+                    <p className="break-words font-sans text-rao-grey">{s.diagnostic}</p>
                   )}
                   <div className="text-cool-gray-1 break-all flex items-center gap-1.5 text-[11px]">
                     <span className="text-rao-grey">{s.source}</span>
@@ -297,9 +289,9 @@ const RowDetails: React.FC = () => {
                       Ключ: {s.zabbixKey}
                     </span>
                     <span className="shrink-0">
-                      lastclock:{' '}
+                      Барнаул {' '}
                       {hasActualResults && s.status !== 'untestable' && s.lastclock > 0
-                        ? new Date(s.lastclock * 1000).toLocaleTimeString()
+                        ? checkTime.format(s.lastclock * 1000)
                         : '—'}
                     </span>
                   </div>

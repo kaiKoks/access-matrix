@@ -16,6 +16,7 @@ export interface ScannerHostInfo {
   host: string;
   available: string;
   interfaceError: string;
+  ip?: string;
 }
 
 export interface ResolvedSourceTarget {
@@ -151,6 +152,7 @@ export class ZabbixApiService {
     return {
       hostid: host.hostid,
       interfaceid: agentInterface.interfaceid,
+      ip: agentInterface.ip,
       host: host.host,
       available: String(agentInterface.available ?? '0'),
       interfaceError: agentInterface.error || '',
@@ -161,17 +163,28 @@ export class ZabbixApiService {
     hosts: ZabbixWritableHost[],
     matches: (ip: string) => boolean,
   ) {
+    let excluded = 0;
+    let unavailable = 0;
+    let unknown = 0;
     for (const host of hosts) {
-      if (VMWARE_UUID_REGEX.test(host.host.trim())) continue;
       const interfaces = host.interfaces.filter(
-        (i) => Number(i.type) === 1 && String(i.available) === '1' && i.ip && matches(i.ip),
+        (i) => Number(i.type) === 1 && i.ip && matches(i.ip),
       );
       if (!interfaces.length) continue;
-      const info = this.buildScannerInfo({ ...host, interfaces });
-      const matchedIp = interfaces.find((i) => i.interfaceid === info.interfaceid)!.ip;
-      return { info, matchedIp };
+      if (VMWARE_UUID_REGEX.test(host.host.trim())) {
+        excluded++;
+        continue;
+      }
+      if (interfaces.some((i) => String(i.available) === '1')) {
+        return { info: this.buildScannerInfo({ ...host, interfaces }) };
+      }
+      if (interfaces.every((i) => String(i.available) === '2')) unavailable++;
+      else unknown++;
     }
-    return null;
+    const reason = excluded + unavailable + unknown
+      ? `Узлы с агентом в сети: ${excluded + unavailable + unknown}. Недоступны: ${unavailable}, статус неизвестен: ${unknown}, исключены по UUID: ${excluded}.`
+      : 'Нет подходящих IP среди включённых узлов с интерфейсом агента и правами на запись. Проверьте адреса, мониторинг и права в Zabbix.';
+    return { reason };
   }
 
   async resolveSourceTarget(rawSource: string): Promise<ResolvedSourceTarget> {
@@ -186,18 +199,18 @@ export class ZabbixApiService {
         isIpInCidr(ip, cidr),
       );
 
-      if (!representative) {
+      if (!representative.info) {
         return {
           hostInfo: null,
-          reason: `В подсети Source "${cidr}" нет узлов с активным Zabbix Agent (зеленый ZBX)`,
+          reason: `В подсети Source "${cidr}" нет доступного агента. ${representative.reason}`,
         };
       }
 
-      const { info, matchedIp } = representative;
+      const { info } = representative;
 
       return {
         hostInfo: info,
-        reason: `через представителя подсети "${info.host}" (${matchedIp} ∈ ${cidr})`,
+        reason: `через представителя подсети "${info.host}" (${info.ip} ∈ ${cidr})`,
       };
     }
 
@@ -211,18 +224,18 @@ export class ZabbixApiService {
         isIpInRange(ip, startIp, endIp),
       );
 
-      if (!representative) {
+      if (!representative.info) {
         return {
           hostInfo: null,
-          reason: `В диапазоне Source "${startIp}-${endIp}" нет узлов с активным Zabbix Agent (зеленый ZBX)`,
+          reason: `В диапазоне Source "${startIp}-${endIp}" нет доступного агента. ${representative.reason}`,
         };
       }
 
-      const { info, matchedIp } = representative;
+      const { info } = representative;
 
       return {
         hostInfo: info,
-        reason: `через представителя диапазона "${info.host}" (${matchedIp} ∈ ${startIp}-${endIp})`,
+        reason: `через представителя диапазона "${info.host}" (${info.ip} ∈ ${startIp}-${endIp})`,
       };
     }
 

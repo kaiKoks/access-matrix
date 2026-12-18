@@ -33,6 +33,11 @@ interface RawCombination {
   zabbixItemType: number;
 }
 
+const checkTime = new Intl.DateTimeFormat('ru-RU', {
+  timeZone: 'Asia/Barnaul',
+  timeStyle: 'medium',
+});
+
 @Injectable()
 export class CheckerService {
   private readonly logger = new Logger(CheckerService.name);
@@ -283,7 +288,7 @@ export class CheckerService {
 
     const socketResults: SocketCheckItem[] = [];
     const logLines: string[] = [
-      `[${new Date().toLocaleTimeString()}] Zabbix API JSON-RPC 2.0 (Проверка Source -> Destination)`,
+      `[${checkTime.format()}] Zabbix API JSON-RPC 2.0 (Проверка Source -> Destination)`,
       `Всего проверяемых связок: ${combinations.length}`,
       `------------------------------------------------------------`,
     ];
@@ -306,6 +311,7 @@ export class CheckerService {
           lastvalue: '0',
           lastclock: 0,
           status: 'untestable',
+          diagnostic: target.reason,
           skipReason: 'Не найден доступный агент Zabbix для источника',
         });
 
@@ -344,10 +350,12 @@ export class CheckerService {
         protocol: combo.protocol,
         zabbixKey: combo.zabbixKey,
         lastvalue,
+        diagnostic: isUnsupported ? foundItem.error : undefined,
+        executor: { host: target.hostInfo.host, ip: target.hostInfo.ip },
         skipReason: isUnsupported
-          ? combo.protocol === 'UDP' && /unknown metric.*net\.udp\.port/i.test(foundItem.error ?? '')
-            ? 'Агент не поддерживает проверку UDP'
-            : foundItem.error || 'Агент не поддерживает ключ проверки'
+          ? combo.protocol === 'UDP' && /unknown metric.*net\.udp\.port|unsupported item key/i.test(foundItem.error ?? '')
+            ? 'На агенте недоступен ключ UDP net.udp.port'
+            : 'Агент не поддерживает ключ проверки'
           : isPending
             ? 'Нет свежего результата от агента'
             : undefined,
@@ -364,9 +372,7 @@ export class CheckerService {
         ? `НЕ ПОДДЕРЖИВАЕТСЯ АГЕНТОМ (${foundItem.error || 'unsupported key'})`
         : isPending
           ? `Нет свежего результата для ${target.hostInfo.host}`
-          : `lastvalue: "${foundItem.lastvalue || 'пусто'}" | lastclock: ${new Date(
-              lastclockNum * 1000,
-            ).toLocaleTimeString()}`;
+          : `lastvalue: "${foundItem.lastvalue || 'пусто'}" | lastclock: ${checkTime.format(lastclockNum * 1000)}`;
 
       logLines.push(
         `[${combo.protocol}] ${combo.source} -> ${destWithPort}${rangeSuffix}\n` +
@@ -383,7 +389,7 @@ export class CheckerService {
       ),
       socketResults,
       log: logLines.join('\n'),
-      checkedAt: new Date().toLocaleTimeString(),
+      checkedAt: checkTime.format(),
     };
   }
 
@@ -395,7 +401,7 @@ export class CheckerService {
     const nowUnix = Math.floor(Date.now() / 1000);
     const socketResults: SocketCheckItem[] = [];
     const logLines: string[] = [
-      `[${new Date().toLocaleTimeString()}] РЕЖИМ ЭМУЛЯЦИИ (MOCK)`,
+      `[${checkTime.format()}] РЕЖИМ ЭМУЛЯЦИИ (MOCK)`,
       `Проверено связок (IP × Порт): ${combinations.length}`,
       `------------------------------------------------------------`,
     ];
@@ -423,9 +429,7 @@ export class CheckerService {
 
       logLines.push(
         `[${combo.protocol}] ${combo.source} -> ${destWithPort} (IP: ${combo.cleanDestHost})\n` +
-          `  key_: "${combo.zabbixKey}" | lastvalue: "${lastvalue}" | lastclock: ${new Date(
-            lastclock * 1000,
-          ).toLocaleTimeString()}`,
+          `  key_: "${combo.zabbixKey}" | lastvalue: "${lastvalue}" | lastclock: ${checkTime.format(lastclock * 1000)}`,
       );
     }
 
@@ -437,7 +441,7 @@ export class CheckerService {
       ),
       socketResults,
       log: logLines.join('\n'),
-      checkedAt: new Date().toLocaleTimeString(),
+      checkedAt: checkTime.format(),
     };
   }
 }

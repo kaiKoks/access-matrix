@@ -71,7 +71,8 @@ it('не использует старое значение после запр�
   });
 });
 
-it('не подменяет источник при недоступности UDP', async () => {
+it.each(['Unknown metric net.udp.port', 'Unsupported item key.'])(
+  'объясняет недоступность UDP при ошибке %s', async (error) => {
   vi.stubEnv('CHECKER_MODE', 'zabbix');
   const api = new ZabbixApiService();
   vi.spyOn(api, 'resolveSourceTarget').mockResolvedValue({
@@ -87,7 +88,7 @@ it('не подменяет источник при недоступности U
             itemid: '1',
             key_: specs[0].key,
             state: '1',
-            error: 'Unknown metric net.udp.port',
+            error,
             lastvalue: '1',
             lastclock: '100',
           },
@@ -100,7 +101,11 @@ it('не подменяет источник при недоступности U
     ports: [{ list: ['53'], protocol: 'UDP' }],
   });
   expect(result.status).toBe('untestable');
-  expect(result.socketResults[0].skipReason).toContain('UDP');
+  expect(result.socketResults[0]).toMatchObject({
+    skipReason: 'На агенте недоступен ключ UDP net.udp.port',
+    diagnostic: error,
+    executor: { host: host.host },
+  });
 });
 
 it.each(['192.0.2.0/24', '192.0.2.1-192.0.2.254'])(
@@ -117,3 +122,13 @@ it.each(['192.0.2.0/24', '192.0.2.1-192.0.2.254'])(
     expect(result.hostInfo).toMatchObject({ host: 'second', interfaceid: '2' });
   },
 );
+
+it('объясняет пропуск узлов в подсети', async () => {
+  const api = new ZabbixApiService();
+  vi.spyOn(api, 'rpcCall').mockResolvedValue(['0', '2'].map(available => ({
+    host: 'test', interfaces: [{ ip: '192.0.2.1', type: 1, available }],
+  })));
+  const result = await api.resolveSourceTarget('192.0.2.0/24');
+  expect(result.hostInfo).toBeNull();
+  expect(result.reason).toContain('Недоступны: 1, статус неизвестен: 1');
+});
