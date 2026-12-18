@@ -1,3 +1,4 @@
+import { canCheck, canEdit, roleNames, signOut, user } from '@/services/auth';
 import { MatrixSearch } from './MatrixSearch';
 import React, { useRef, useEffect } from 'react';
 import { useMatrixStore } from '@/store/useMatrixStore';
@@ -201,6 +202,15 @@ export const Toolbar: React.FC = () => {
           </div>
 
           <div className="flex items-center gap-3 text-xs">
+            {user && (
+              <div className="flex items-center gap-3">
+                <div className="text-right">
+                  <div className="font-semibold text-white">{user.name}</div>
+                  <div className="text-rao-grey">{roleNames[user.role]}</div>
+                </div>
+                <button className="rounded-md border border-rao-grey/30 px-3 py-1.5 hover:text-brand-sky" onClick={() => void signOut()}>Выйти</button>
+              </div>
+            )}
             <div className="flex items-center gap-2 px-2.5 py-1 rounded-md bg-cool-gray-10/60 border border-rao-grey/20 text-rao-grey">
               <span className={catalogError ? 'text-brand-red' : 'text-cool-gray-1'}>
                 {catalogError ? 'Каталог недоступен' : catalogLoading ? 'Загрузка…' : 'Каталог загружен'}
@@ -230,123 +240,126 @@ export const Toolbar: React.FC = () => {
               <PanelLeft className="w-4 h-4" />
             </button>
 
-            {activeSystemId !== 'ALL' && activeSystemId !== 'DRAFT' && currentSystem && (
-              <button
-                onClick={() => {
-                  if (confirm('Удалить матрицу «' + currentSystem.name + '»?'))
-                    deleteMutation.mutate(currentSystem);
-                }}
-                title="Удалить матрицу с бэкенда"
-                className="p-2 rounded-lg bg-cool-gray-10/50 hover:bg-brand-red/20 text-rao-grey hover:text-brand-red border border-rao-grey/20 transition"
-              >
-                <Trash2 className="w-4 h-4" />
-              </button>
-            )}
-
-            <input
-              type="file"
-              ref={fileInputRef}
-              onChange={handleFileUpload}
-              accept=".xlsx, .xls"
-              className="hidden"
-            />
-            <button
-              onClick={() => fileInputRef.current?.click()}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-cool-gray-10/50 hover:bg-cool-gray-10 text-cool-gray-1 text-xs font-medium border border-rao-grey/20 hover:border-brand-cyan transition"
-            >
-              <Upload className="w-3.5 h-3.5 text-brand-cyan" />
-              Открыть (.xlsx)
-            </button>
-
-            <button
-              onClick={() => createNewEmptyMatrix('Новая матрица')}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-cool-gray-10/50 hover:bg-cool-gray-10 text-brand-lightgreen text-xs font-medium border border-rao-grey/20 hover:border-brand-green transition"
-              title="Создать и заполнить новую матрицу прямо в программе"
-            >
-              <FilePlus2 className="w-3.5 h-3.5 text-brand-lightgreen" />
-              Создать матрицу
-            </button>
-
-            <button
-              onClick={() => setIsEditMode(!isEditMode)}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border transition ${
-                isEditMode
-                  ? 'bg-rao-orange/20 text-rao-orange border-rao-orange/60'
-                  : 'bg-cool-gray-10/50 hover:bg-cool-gray-10 text-cool-gray-1 border border-rao-grey/20'
-              }`}
-            >
-              <Pencil className="w-3.5 h-3.5" />
-              {isEditMode ? 'Режим правки: ВКЛ' : 'Редактировать'}
-            </button>
-
-            {(activeSystemId === 'DRAFT' || hasUnsavedChanges) &&
-              (draftSheets.length > 0 || currentSystem) && (
-                <div className="flex items-center gap-1.5 bg-black/60 p-1 rounded-lg border border-rao-orange/40">
-                  {activeSystemId === 'DRAFT' && (
-                    <>
-                      <input
-                        type="text"
-                        value={draftName}
-                        onChange={(e) => setDraftName(e.target.value)}
-                        placeholder="Имя матрицы..."
-                        className="px-2.5 py-1 bg-transparent text-xs text-white focus:outline-none w-32"
-                      />
-                      <select
-                        value={draftFolderId || ''}
-                        onChange={(e) => setDraftFolderId(e.target.value || null)}
-                        className="px-2 py-1 bg-cool-gray-10/80 border border-rao-grey/20 text-[11px] text-cool-gray-1 rounded focus:outline-none max-w-32 truncate"
-                        title="Папка для сохранения матрицы"
-                      >
-                        <option value="" className="bg-cool-gray-10 text-white">
-                          📁 /
-                        </option>
-                        {folders.map((f) => (
-                          <option key={f.id} value={f.id} className="bg-cool-gray-10 text-white">
-                            📁 {getFolderBreadcrumbString(folders, f.id)}
-                          </option>
-                        ))}
-                      </select>
-                    </>
-                  )}
+            {canEdit() && (
+              <>
+                {activeSystemId !== 'ALL' && activeSystemId !== 'DRAFT' && currentSystem && (
                   <button
-                    disabled={saveMutation.isPending}
-                    onClick={handleSaveToBackend}
-                    className="inline-flex items-center gap-1.5 px-3 py-1 rounded-md bg-rao-orange hover:bg-rao-orange/90 text-white text-xs font-semibold transition disabled:opacity-50 shadow-sm"
+                    onClick={() => {
+                      if (confirm('Удалить матрицу «' + currentSystem.name + '»?'))
+                        deleteMutation.mutate(currentSystem);
+                    }}
+                    title="Удалить матрицу с бэкенда"
+                    className="p-2 rounded-lg bg-cool-gray-10/50 hover:bg-brand-red/20 text-rao-grey hover:text-brand-red border border-rao-grey/20 transition"
                   >
-                    <Save className="w-3.5 h-3.5" />
-                    {saveMutation.isPending ? 'Сохранение…' : 'Сохранить в БД'}
+                    <Trash2 className="w-4 h-4" />
                   </button>
-                  {activeSystemId === 'DRAFT' && (
-                    <button
-                      className="px-2 text-xs text-rao-grey"
-                      disabled={saveMutation.isPending}
-                      onClick={() => {
-                        if (confirm('Удалить локальный черновик?')) {
-                          clearDraft();
-                          selectSystem('ALL');
-                        }
-                      }}
-                    >
-                      Отменить
-                    </button>
-                  )}
-                  {hasUnsavedChanges && (
-                    <button
-                      className="px-2 text-xs text-rao-grey"
-                      disabled={saveMutation.isPending}
-                      onClick={() => {
-                        if (!confirm('Отменить несохранённые изменения этой матрицы?')) return;
-                        const remaining = { ...edits };
-                        delete remaining[activeSystemId];
-                        useMatrixStore.setState({ edits: remaining, uiError: null });
-                      }}
-                    >
-                      Отменить правки
-                    </button>
-                  )}
-                </div>
-              )}
+                )}
 
+                <input
+                  type="file"
+                  ref={fileInputRef}
+                  onChange={handleFileUpload}
+                  accept=".xlsx, .xls"
+                  className="hidden"
+                />
+                <button
+                  onClick={() => fileInputRef.current?.click()}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-cool-gray-10/50 hover:bg-cool-gray-10 text-cool-gray-1 text-xs font-medium border border-rao-grey/20 hover:border-brand-cyan transition"
+                >
+                  <Upload className="w-3.5 h-3.5 text-brand-cyan" />
+                  Открыть (.xlsx)
+                </button>
+
+                <button
+                  onClick={() => createNewEmptyMatrix('Новая матрица')}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-cool-gray-10/50 hover:bg-cool-gray-10 text-brand-lightgreen text-xs font-medium border border-rao-grey/20 hover:border-brand-green transition"
+                  title="Создать и заполнить новую матрицу прямо в программе"
+                >
+                  <FilePlus2 className="w-3.5 h-3.5 text-brand-lightgreen" />
+                  Создать матрицу
+                </button>
+
+                <button
+                  onClick={() => setIsEditMode(!isEditMode)}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border transition ${
+                    isEditMode
+                      ? 'bg-rao-orange/20 text-rao-orange border-rao-orange/60'
+                      : 'bg-cool-gray-10/50 hover:bg-cool-gray-10 text-cool-gray-1 border border-rao-grey/20'
+                  }`}
+                >
+                  <Pencil className="w-3.5 h-3.5" />
+                  {isEditMode ? 'Режим правки: ВКЛ' : 'Редактировать'}
+                </button>
+
+                {(activeSystemId === 'DRAFT' || hasUnsavedChanges) &&
+                  (draftSheets.length > 0 || currentSystem) && (
+                    <div className="flex items-center gap-1.5 bg-black/60 p-1 rounded-lg border border-rao-orange/40">
+                      {activeSystemId === 'DRAFT' && (
+                        <>
+                          <input
+                            type="text"
+                            value={draftName}
+                            onChange={(e) => setDraftName(e.target.value)}
+                            placeholder="Имя матрицы..."
+                            className="px-2.5 py-1 bg-transparent text-xs text-white focus:outline-none w-32"
+                          />
+                          <select
+                            value={draftFolderId || ''}
+                            onChange={(e) => setDraftFolderId(e.target.value || null)}
+                            className="px-2 py-1 bg-cool-gray-10/80 border border-rao-grey/20 text-[11px] text-cool-gray-1 rounded focus:outline-none max-w-32 truncate"
+                            title="Папка для сохранения матрицы"
+                          >
+                            <option value="" className="bg-cool-gray-10 text-white">
+                              📁 /
+                            </option>
+                            {folders.map((f) => (
+                              <option key={f.id} value={f.id} className="bg-cool-gray-10 text-white">
+                                📁 {getFolderBreadcrumbString(folders, f.id)}
+                              </option>
+                            ))}
+                          </select>
+                        </>
+                      )}
+                      <button
+                        disabled={saveMutation.isPending}
+                        onClick={handleSaveToBackend}
+                        className="inline-flex items-center gap-1.5 px-3 py-1 rounded-md bg-rao-orange hover:bg-rao-orange/90 text-white text-xs font-semibold transition disabled:opacity-50 shadow-sm"
+                      >
+                        <Save className="w-3.5 h-3.5" />
+                        {saveMutation.isPending ? 'Сохранение…' : 'Сохранить в БД'}
+                      </button>
+                      {activeSystemId === 'DRAFT' && (
+                        <button
+                          className="px-2 text-xs text-rao-grey"
+                          disabled={saveMutation.isPending}
+                          onClick={() => {
+                            if (confirm('Удалить локальный черновик?')) {
+                              clearDraft();
+                              selectSystem('ALL');
+                            }
+                          }}
+                        >
+                          Отменить
+                        </button>
+                      )}
+                      {hasUnsavedChanges && (
+                        <button
+                          className="px-2 text-xs text-rao-grey"
+                          disabled={saveMutation.isPending}
+                          onClick={() => {
+                            if (!confirm('Отменить несохранённые изменения этой матрицы?')) return;
+                            const remaining = { ...edits };
+                            delete remaining[activeSystemId];
+                            useMatrixStore.setState({ edits: remaining, uiError: null });
+                          }}
+                        >
+                          Отменить правки
+                        </button>
+                      )}
+                    </div>
+                  )}
+              </>
+            )}
             {!isMultiMatrixMode && singleSystemSheets.length > 1 && (
               <div className="flex items-center gap-1.5 bg-black/60 p-1 rounded-lg border border-rao-grey/20">
                 <Layers className="w-4 h-4 text-rao-grey ml-1.5" />
@@ -438,7 +451,7 @@ export const Toolbar: React.FC = () => {
                 <button
                   disabled={
                     (incomplete && activeSystemId !== 'DRAFT') ||
-                    batchCheckMutation.isPending ||
+                    !canCheck() || batchCheckMutation.isPending ||
                     testableCount === 0
                   }
                   onClick={() => batchCheckMutation.mutate(visibleGroups.flatMap((group) => group.rows))}

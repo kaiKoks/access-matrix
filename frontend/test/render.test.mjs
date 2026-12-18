@@ -105,6 +105,8 @@ test('виртуализация листа из 10 000 строк при пер
         )
       );
     const markup = render();
+    assert.ok(!markup.includes('Добавить правило доступа'));
+    assert.ok(!markup.includes('Редактировать'));
     assert.ok(markup.includes('Row-31') && !markup.includes('Row-32'));
     assert.equal(client.getQueryCache().findAll({ queryKey: ['matrix'] }).length, 6);
     const { updateRow } = await vite.ssrLoadModule('/src/hooks/useMatrixEditor.ts');

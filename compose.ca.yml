@@ -1,0 +1,6 @@
+services:
+  backend:
+    environment:
+      NODE_EXTRA_CA_CERTS: /run/certs/corporate.pem
+    volumes:
+      - ./certs/corporate.pem:/run/certs/corporate.pem:ro

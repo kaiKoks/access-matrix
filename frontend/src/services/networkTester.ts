@@ -1,3 +1,4 @@
+import { apiFetch } from './auth';
 import { API_BASE, handleApiResponse } from './http';
 import type { DynamicMatrixRow, SocketCheckItem } from '@/types/matrix';
 export interface CheckRuleApiResponse {
@@ -9,7 +10,7 @@ export interface CheckRuleApiResponse {
 }
 
 export async function checkRuleOnBackend(row: DynamicMatrixRow): Promise<CheckRuleApiResponse> {
-  const res = await fetch(`${API_BASE}/checker/test-rule`, {
+  const res = await apiFetch(`${API_BASE}/checker/test-rule`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({

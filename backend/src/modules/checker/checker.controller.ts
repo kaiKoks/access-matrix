@@ -1,3 +1,4 @@
+import { Access } from '../../auth.js';
 import { Body, Controller, Get, Post } from '@nestjs/common';
 import { CheckerService } from './checker.service.js';
 import {
@@ -11,6 +12,7 @@ export class CheckerController {
 
   // Для проверки в браузере по адресу http://localhost:3000/api/checker/test-rule
   @Get('test-rule')
+  @Access('operator')
   healthCheck() {
     return {
       ok: true,
@@ -20,6 +22,7 @@ export class CheckerController {
   }
 
   @Post('test-rule')
+  @Access('operator')
   async testRule(
     @Body() dto: CheckRuleRequestDto,
   ): Promise<CheckRuleResponseDto> {

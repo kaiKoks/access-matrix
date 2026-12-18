@@ -1,3 +1,4 @@
+import { canCheck, canEdit } from '@/services/auth';
 import React from 'react';
 import { Play, Trash2 } from 'lucide-react';
 import { isColumnCentered } from './columnLayout';
@@ -54,7 +55,7 @@ export function MatrixRows({
                 if (wasDraggedRef.current || isEditMode) return;
                 setSelectedRowId(row.__id);
               }}
-              onDoubleClick={() => setIsEditMode(true)}
+              onDoubleClick={canEdit() ? () => setIsEditMode(true) : undefined}
               className={`transition ${
                 isSelected
                   ? 'bg-cool-gray-10/70 border-l-2 border-rao-orange'
@@ -119,7 +120,7 @@ export function MatrixRows({
               <td className="py-2.5 px-4 text-center align-middle" onClick={(e) => e.stopPropagation()}>
                 <div className="inline-flex items-center gap-1">
                   <button
-                    disabled={!row.meta.isTestable || row.checkStatus === 'checking'}
+                    disabled={!canCheck() || !row.meta.isTestable || row.checkStatus === 'checking'}
                     onClick={() => checkRowMutation.mutate(row)}
                     title={row.meta.untestableReason || 'Проверить доступность правила'}
                     className="p-1.5 rounded-lg bg-cool-gray-10/50 hover:bg-brand-cyan text-cool-gray-1 hover:text-white border border-rao-grey/20 transition disabled:opacity-20 disabled:pointer-events-none"

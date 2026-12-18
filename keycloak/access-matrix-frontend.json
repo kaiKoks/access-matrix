@@ -1,0 +1,38 @@
+{
+  "clientId": "access-matrix-frontend",
+  "protocol": "openid-connect",
+  "enabled": true,
+  "publicClient": true,
+  "standardFlowEnabled": true,
+  "directAccessGrantsEnabled": false,
+  "implicitFlowEnabled": false,
+  "serviceAccountsEnabled": false,
+  "rootUrl": "https://matrix.example.org",
+  "redirectUris": [
+    "https://matrix.example.org/"
+  ],
+  "webOrigins": [
+    "https://matrix.example.org"
+  ],
+  "attributes": {
+    "pkce.code.challenge.method": "S256",
+    "post.logout.redirect.uris": "https://matrix.example.org/"
+  },
+  "defaultClientScopes": [
+    "basic",
+    "profile",
+    "roles"
+  ],
+  "protocolMappers": [
+    {
+      "name": "access-matrix-api",
+      "protocol": "openid-connect",
+      "protocolMapper": "oidc-audience",
+      "config": {
+        "included.client.audience": "access-matrix-backend",
+        "access.token.claim": "true",
+        "id.token.claim": "false"
+      }
+    }
+  ]
+}

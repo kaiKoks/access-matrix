@@ -1,3 +1,4 @@
+import { Access } from '../../auth.js';
 import { FoldersService } from './folders.service.js';
 import {
   BadRequestException,
@@ -42,6 +43,7 @@ export class CatalogController {
   // -----------------------------------------------------------
 
   @Get('folders')
+  @Access('viewer')
   async getAllFolders() {
     return this.folders.getAllFolders();
   }
@@ -85,12 +87,14 @@ export class CatalogController {
   }
 
   @Get()
+  @Access('viewer')
   async getAll(@Query('view') view?: string) {
     if (view === 'summary') return this.catalogService.listSummaries();
     return this.catalogService.getAllSystems();
   }
 
   @Get(':id')
+  @Access('viewer')
   getOne(@Param('id') id: string) {
     return this.catalogService.getSystem(id);
   }

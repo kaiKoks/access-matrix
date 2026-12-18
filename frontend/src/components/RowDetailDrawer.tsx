@@ -1,3 +1,4 @@
+import { canCheck } from '@/services/auth';
 import { checkTime } from '@/utils/checkTime';
 import React, { useState, useMemo, useEffect } from 'react';
 import { useMatrixStore } from '@/store/useMatrixStore';
@@ -317,7 +318,7 @@ const RowDetails: React.FC = () => {
       <div className="p-4 border-t border-rao-grey/20 bg-cool-gray-10/70">
         <button
           type="button"
-          disabled={!selectedRow.meta.isTestable || isChecking}
+          disabled={!canCheck() || !selectedRow.meta.isTestable || isChecking}
           onClick={() => checkRowMutation.mutate(selectedRow)}
           className="w-full py-2.5 px-4 rounded-xl bg-rao-orange hover:bg-rao-orange/85 disabled:bg-cool-gray-10/40 disabled:text-cool-gray-8 disabled:border disabled:border-rao-grey/20 text-white text-xs font-bold flex items-center justify-center gap-2 transition shadow-md hover:shadow-rao-orange/20"
         >

@@ -1,3 +1,4 @@
+import { canEdit } from '@/services/auth';
 import React, { useState, useRef } from 'react';
 import { useMatrixStore } from '@/store/useMatrixStore';
 import {
@@ -67,12 +68,12 @@ export const MatrixTable: React.FC = () => {
               <RefreshCw className="w-3.5 h-3.5" />
               Повторить
             </button>
-            <button
+            {canEdit() && (<button
               onClick={() => createNewEmptyMatrix('Локальная матрица')}
               className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-rao-orange hover:bg-rao-orange/90 text-white text-xs font-bold transition shadow-sm"
             >
               Создать матрицу локально
-            </button>
+            </button>)}
           </div>
         </div>
       </div>
@@ -93,13 +94,13 @@ export const MatrixTable: React.FC = () => {
         <p className="text-sm text-cool-gray-1">
           Нет отображаемых правил (каталог пуст или не найдено совпадений по фильтру)
         </p>
-        <button
+        {canEdit() && (<button
           onClick={() => createNewEmptyMatrix('Новая матрица')}
           className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-rao-orange hover:bg-rao-orange/90 text-white text-xs font-bold transition shadow-md"
         >
           <Plus className="w-4 h-4" />
           Создать и заполнить матрицу с нуля
-        </button>
+        </button>)}
       </div>
     );
   }
@@ -140,7 +141,7 @@ export const MatrixTable: React.FC = () => {
                 ) : null}
               </div>
 
-              {groupSystemId !== 'DRAFT' && (
+              {canEdit() && groupSystemId !== 'DRAFT' && (
                 <div className="flex items-center gap-1">
                   <button
                     type="button"
@@ -180,7 +181,7 @@ export const MatrixTable: React.FC = () => {
                   totalTableCols={totalTableCols}
                   wasDraggedRef={wasDraggedRef}
                 />
-                <tbody>
+                {canEdit() && (<tbody>
                   <tr className="bg-cool-gray-10/20 hover:bg-cool-gray-10/40 transition">
                     <td colSpan={totalTableCols} className="p-0">
                       <button
@@ -196,7 +197,7 @@ export const MatrixTable: React.FC = () => {
                       </button>
                     </td>
                   </tr>
-                </tbody>
+                </tbody>)}
               </table>
             </GrabScrollTable>
           </div>

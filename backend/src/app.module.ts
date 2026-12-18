@@ -1,3 +1,5 @@
+import { APP_GUARD } from '@nestjs/core';
+import { AccessGuard, AuthController, Identity } from './auth.js';
 import { initializing } from './modules/catalog/catalog-storage.js';
 import { CatalogIntegrity1797200000000 } from './modules/catalog/catalog.migration.js';
 import { Module, Logger } from '@nestjs/common';
@@ -59,7 +61,7 @@ import { MatrixFolderEntity } from './modules/catalog/entities/matrix-folder.ent
     CheckerModule,
     CatalogModule,
   ],
-  controllers: [AppController],
-  providers: [AppService],
+  controllers: [AppController, AuthController],
+  providers: [AppService, Identity, { provide: APP_GUARD, useClass: AccessGuard }],
 })
 export class AppModule {}

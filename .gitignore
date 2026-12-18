@@ -30,3 +30,6 @@ Thumbs.db
 
 # AI Agent instructions
 AGENTS.md
+
+# Local certificate bundle
+/certs/

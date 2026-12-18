@@ -1,12 +1,11 @@
 import { useMatrixStore } from './useMatrixStore';
 import { changedKeys, openDrafts, records, recover } from './draftStorage';
-import { API_BASE } from '@/services/http';
 
 const unavailable = 'Автосохранение недоступно. Сохраните изменения на сервере или экспортируйте их.';
 
-export async function startAutosave() {
+export async function startAutosave(namespace: string) {
   try {
-    const storage = await openDrafts(API_BASE);
+    const storage = await openDrafts(namespace);
     const restored = recover(storage.items);
     const activeSystemId = restored.draftSheets.length
       ? 'DRAFT'

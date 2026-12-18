@@ -1,10 +1,11 @@
+import { apiFetch } from './auth';
 import { recomputeRowMeta } from './excelParser';
 import { resetCheck, withMeta } from '../utils/rowState';
 import type { MatrixFolder, ParsedMatrixSheet, SavedMatrixSystem } from '@/types/matrix';
 
 import { API_BASE, handleApiResponse } from './http';
 export async function fetchFoldersFromBackend(): Promise<MatrixFolder[]> {
-  const res = await fetch(`${API_BASE}/catalog/folders`);
+  const res = await apiFetch(`${API_BASE}/catalog/folders`);
   return await handleApiResponse<MatrixFolder[]>(res);
 }
 
@@ -12,7 +13,7 @@ export async function createFolderOnBackend(
   name: string,
   parentId?: string | null
 ): Promise<MatrixFolder> {
-  const res = await fetch(`${API_BASE}/catalog/folders`, {
+  const res = await apiFetch(`${API_BASE}/catalog/folders`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ name, parentId: parentId ?? null }),
@@ -24,7 +25,7 @@ export async function updateFolderOnBackend(
   id: string,
   data: { name?: string; parentId?: string | null; order?: number }
 ): Promise<MatrixFolder> {
-  const res = await fetch(`${API_BASE}/catalog/folders/${encodeURIComponent(id)}`, {
+  const res = await apiFetch(`${API_BASE}/catalog/folders/${encodeURIComponent(id)}`, {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(data),
@@ -38,7 +39,7 @@ export async function deleteFolderOnBackend(
   deleteContents = false
 ): Promise<{ deleted: boolean; affectedMatrices: number }> {
   const query = deleteContents ? '?deleteContents=true' : '';
-  const res = await fetch(`${API_BASE}/catalog/folders/${encodeURIComponent(id)}${query}`, {
+  const res = await apiFetch(`${API_BASE}/catalog/folders/${encodeURIComponent(id)}${query}`, {
     method: 'DELETE',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ versions }),
@@ -51,7 +52,7 @@ export async function moveSystemOnBackend(
   version: number,
   folderId: string | null
 ): Promise<SavedMatrixSystem> {
-  const res = await fetch(`${API_BASE}/catalog/${encodeURIComponent(systemId)}/move`, {
+  const res = await apiFetch(`${API_BASE}/catalog/${encodeURIComponent(systemId)}/move`, {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ version, folderId: folderId ?? null }),
@@ -64,13 +65,13 @@ export async function fetchCatalogFromBackend({
 }: {
   signal: AbortSignal;
 }): Promise<SavedMatrixSystem[]> {
-  const res = await fetch(`${API_BASE}/catalog?view=summary`, { signal });
+  const res = await apiFetch(`${API_BASE}/catalog?view=summary`, { signal });
   const systems = await handleApiResponse<Omit<SavedMatrixSystem, 'sheets'>[]>(res);
   return systems.map((system) => ({ ...system, sheets: [] }));
 }
 
 export async function fetchMatrix(id: string, signal: AbortSignal): Promise<SavedMatrixSystem> {
-  const res = await fetch(`${API_BASE}/catalog/${encodeURIComponent(id)}`, { signal });
+  const res = await apiFetch(`${API_BASE}/catalog/${encodeURIComponent(id)}`, { signal });
   const system = await handleApiResponse<SavedMatrixSystem>(res);
   return normalizeMatrix(system);
 }
@@ -96,7 +97,7 @@ export async function saveSystemToBackend(
   version?: number
 ): Promise<SavedMatrixSystem> {
   const path = id ? '/' + encodeURIComponent(id) : '';
-  const res = await fetch(`${API_BASE}/catalog${path}`, {
+  const res = await apiFetch(`${API_BASE}/catalog${path}`, {
     method: id ? 'PATCH' : 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ name, sheets, folderId, version }),
@@ -105,7 +106,7 @@ export async function saveSystemToBackend(
 }
 
 export async function deleteSystemFromBackend(id: string, version: number): Promise<void> {
-  const res = await fetch(`${API_BASE}/catalog/${encodeURIComponent(id)}?version=${version}`, {
+  const res = await apiFetch(`${API_BASE}/catalog/${encodeURIComponent(id)}?version=${version}`, {
     method: 'DELETE',
   });
   if (!res.ok) {

@@ -1,3 +1,4 @@
+import { canEdit } from '@/services/auth';
 import React, { useState } from 'react';
 import { useMatrixStore } from '@/store/useMatrixStore';
 import {
@@ -79,6 +80,7 @@ export const MatrixSidebar: React.FC = () => {
   const handleDrop = async (e: React.DragEvent, targetFolderId: string | null) => {
     e.preventDefault();
     setDragOverTargetId(null);
+    if (!canEdit()) return;
     const systemId = e.dataTransfer.getData('text/plain');
     if (!systemId) return;
 
@@ -176,7 +178,7 @@ export const MatrixSidebar: React.FC = () => {
               {node.totalMatricesCount}
             </span>
 
-            <div className="hidden group-hover:flex items-center gap-0.5">
+            <div className={canEdit() ? "hidden group-hover:flex items-center gap-0.5" : "hidden"}>
               <button
                 type="button"
                 onClick={(e) => {
@@ -229,7 +231,7 @@ export const MatrixSidebar: React.FC = () => {
     return (
       <div
         key={matrix.id}
-        draggable
+        draggable={canEdit()}
         onDragStart={(e) => handleDragStart(e, matrix.id)}
         onClick={() => selectSystem(matrix.id)}
         style={{ paddingLeft: `${depth * 14 + 18}px` }}
@@ -255,7 +257,7 @@ export const MatrixSidebar: React.FC = () => {
             {rowsCount}
           </span>
 
-          <div className="hidden group-hover:flex items-center gap-0.5">
+          <div className={canEdit() ? "hidden group-hover:flex items-center gap-0.5" : "hidden"}>
             <button
               type="button"
               onClick={(e) => openMoveMatrixModal(matrix, e)}
@@ -298,7 +300,7 @@ export const MatrixSidebar: React.FC = () => {
               type="button"
               onClick={() => openCreateFolderModal(null)}
               className="p-1.5 rounded-lg text-rao-grey hover:text-brand-lightgreen hover:bg-cool-gray-10/60 transition"
-              title="Создать папку в корне"
+              disabled={!canEdit()} hidden={!canEdit()} title="Создать папку в корне"
             >
               <FolderPlus className="w-3.5 h-3.5" />
             </button>
@@ -378,8 +380,8 @@ export const MatrixSidebar: React.FC = () => {
                   e.stopPropagation();
                   openCreateFolderModal(null);
                 }}
-                title="Создать папку в корне"
-                className="hidden group-hover:flex p-1 hover:bg-cool-gray-10/80 rounded text-rao-grey hover:text-brand-lightgreen transition"
+                disabled={!canEdit()} hidden={!canEdit()} title="Создать папку в корне"
+                className={canEdit() ? "hidden group-hover:flex p-1 hover:bg-cool-gray-10/80 rounded text-rao-grey hover:text-brand-lightgreen transition" : "hidden"}
               >
                 <FolderPlus className="w-3 h-3" />
               </button>
